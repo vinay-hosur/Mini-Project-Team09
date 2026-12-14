@@ -23,7 +23,7 @@ class TaskDeletionTests(unittest.TestCase):
     def test_delete_task_removes_record_and_returns_artifact_metadata(self):
         task = TaskModel(
             task_id="delete-test-task",
-            task_type="image_processing",
+            task_type="image_optimizer",
             algorithm="first_fit",
             status="COMPLETED",
             input_file="storage/uploads/input.png",

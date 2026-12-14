@@ -1,0 +1,85 @@
+.section { display: flex; min-width: 0; flex-direction: column; gap: 14px; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-card); box-shadow: var(--shadow-sm); }
+.sectionHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.sectionEyebrow, .sectionKicker { color: var(--text-muted); font-size: 9px; font-weight: 800; letter-spacing: .13em; }
+.sectionTitle { margin-top: 4px; color: var(--text-primary); font-size: 21px; font-weight: 760; letter-spacing: -.025em; }
+.sectionSub { margin-top: 5px; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
+.autoBadge { flex: 0 0 auto; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--accent-emerald) 28%, var(--border)); border-radius: 999px; color: var(--accent-emerald); background: color-mix(in srgb, var(--accent-emerald) 8%, var(--bg-card)); font-size: 9px; font-weight: 850; letter-spacing: .08em; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 325px), 1fr)); gap: 12px; align-items: start; }
+.workerCard { position: relative; display: flex; min-width: 0; flex-direction: column; gap: 10px; overflow: hidden; padding: 13px; border: 1px solid var(--border); border-top: 2px solid var(--node-color); border-radius: 13px; background: radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--node-color) 6%, transparent), transparent 36%), var(--bg-secondary); }
+.noWorkers { display: grid; min-height: 120px; grid-column: 1 / -1; place-items: center; align-content: center; gap: 7px; border: 1px dashed var(--border); border-radius: 12px; color: var(--text-muted); text-align: center; }
+.noWorkers svg { color: var(--accent-amber); }
+.noWorkers strong { color: var(--text-primary); font-size: 13px; }
+.noWorkers span { font-size: 11px; }
+.workerHead { display: flex; min-width: 0; align-items: center; gap: 10px; }
+.workerIcon { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; border: 1px solid color-mix(in srgb, var(--node-color) 30%, var(--border)); border-radius: 10px; color: var(--node-color); background: color-mix(in srgb, var(--node-color) 10%, var(--bg-card)); }
+.workerName { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
+.workerName strong { color: var(--text-primary); font-size: 15px; font-weight: 760; }
+.workerName small { color: var(--text-muted); font-size: 11px; }
+.onlineState { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--accent-emerald) 22%, var(--border)); border-radius: 999px; color: var(--accent-emerald); background: color-mix(in srgb, var(--accent-emerald) 6%, var(--bg-card)); font-size: 10px; font-weight: 700; }
+.onlineState i, .failedDot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-emerald); box-shadow: 0 0 8px color-mix(in srgb, var(--accent-emerald) 55%, transparent); }
+.offline { border-color: color-mix(in srgb, var(--text-muted) 20%, var(--border)); color: var(--text-muted); background: var(--bg-card); }
+.offline i { background: var(--text-muted); box-shadow: none; }
+.flowSummary { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: center; gap: 8px 10px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--node-color) 16%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--node-color) 3%, var(--bg-card)); }
+.totalMetric { display: flex; flex-direction: column; align-items: flex-start; border-right: 1px solid var(--border); }
+.totalMetric strong { color: var(--text-primary); font-family: var(--font-mono); font-size: 20px; line-height: 1; }
+.totalMetric span { margin-top: 4px; color: var(--text-secondary); font-size: 10px; font-weight: 750; }
+.totalMetric small { color: var(--text-muted); font-size: 9px; }
+.flowStages { display: grid; grid-template-columns: 1fr 12px 1fr 12px 1fr; align-items: center; gap: 3px; }
+.flowStage { display: grid; grid-template-columns: 7px 1fr; align-items: center; column-gap: 4px; }
+.flowStage strong { color: var(--text-primary); font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+.flowStage small { grid-column: 2; margin-top: 1px; color: var(--text-muted); font-size: 8px; }
+.stageDot { grid-row: span 2; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-amber); box-shadow: 0 0 8px color-mix(in srgb, var(--accent-amber) 45%, transparent); }
+.activeDot { background: var(--accent-indigo); box-shadow: 0 0 8px color-mix(in srgb, var(--accent-indigo) 50%, transparent); }
+.doneDot { background: var(--accent-emerald); box-shadow: 0 0 8px color-mix(in srgb, var(--accent-emerald) 45%, transparent); }
+.flowConnector { height: 1px; background: linear-gradient(90deg, color-mix(in srgb, var(--node-color) 40%, var(--border)), var(--border)); }
+.auxMetrics { display: flex; grid-column: 1 / -1; justify-content: space-between; gap: 8px; padding: 6px 0 0; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 9px; white-space: nowrap; }
+.auxMetrics span { display: flex; align-items: center; gap: 5px; }
+.auxMetrics svg { color: var(--node-color); }
+.failedDot { display: inline-block; background: var(--accent-rose); box-shadow: none; }
+.queueSection, .timelinePanel { display: flex; min-width: 0; flex-direction: column; gap: 10px; }
+.sectionHeading { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.sectionHeading h3 { margin-top: 3px; color: var(--text-primary); font-size: 14px; font-weight: 760; letter-spacing: -.01em; }
+.sectionHeading > span { color: var(--text-muted); font-size: 10px; }
+.jobStack { display: flex; flex-direction: column; gap: 9px; }
+.jobCard { position: relative; min-width: 0; padding: 12px; border: 1px solid var(--border); border-left: 2px solid color-mix(in srgb, var(--node-color) 60%, var(--border)); border-radius: 11px; background: var(--bg-card); transition: border-color .2s ease, transform .2s ease; }
+.jobCard:hover { transform: translateY(-1px); border-color: color-mix(in srgb, var(--node-color) 35%, var(--border)); }
+.jobHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.jobOrder { color: var(--node-color); font-family: var(--font-mono); font-size: 9px; font-weight: 800; letter-spacing: .04em; }
+.jobStatus { padding: 3px 7px; border-radius: 999px; color: var(--text-secondary); background: var(--bg-secondary); font-size: 9px; font-weight: 760; }
+.statusRUNNING { color: var(--accent-indigo); background: color-mix(in srgb, var(--accent-indigo) 9%, var(--bg-card)); }
+.statusCOMPLETED { color: var(--accent-emerald); background: color-mix(in srgb, var(--accent-emerald) 9%, var(--bg-card)); }
+.statusFAILED, .statusDISPATCH_FAILED { color: var(--accent-rose); background: color-mix(in srgb, var(--accent-rose) 9%, var(--bg-card)); }
+.jobIdentity { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 7px; }
+.jobIdentity strong { overflow: hidden; color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.jobIdentity span { overflow: hidden; color: var(--text-muted); font-size: 10px; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.jobResources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.jobResources span { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; color: var(--text-secondary); background: var(--bg-secondary); font-size: 9px; font-variant-numeric: tabular-nums; }
+.jobResources svg { color: var(--node-color); }
+.decisionPair { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 9px; }
+.decisionPair > div { display: flex; min-width: 0; flex-direction: column; gap: 2px; padding: 7px 8px; border-radius: 8px; background: color-mix(in srgb, var(--node-color) 4%, var(--bg-secondary)); }
+.decisionPair small { color: var(--text-muted); font-size: 8px; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
+.decisionPair strong { overflow: hidden; color: var(--text-primary); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.decisionPair span { color: var(--text-muted); font-size: 9px; line-height: 1.35; }
+.moreTasks { margin: 0; color: var(--text-muted); font-size: 10px; text-align: center; }
+.emptyQueue { display: flex; min-height: 38px; align-items: center; gap: 8px; padding: 7px 9px; border: 1px dashed color-mix(in srgb, var(--node-color) 23%, var(--border)); border-radius: 8px; color: var(--text-muted); background: color-mix(in srgb, var(--node-color) 3%, var(--bg-card)); }
+.emptyQueue svg { flex: 0 0 auto; color: var(--node-color); }
+.emptyQueue p { color: var(--text-secondary); font-size: 10px; }
+.timelinePanel { padding: 10px; border: 1px solid color-mix(in srgb, var(--node-color) 17%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--node-color) 3%, var(--bg-card)); }
+.timelineRows { display: flex; flex-direction: column; gap: 8px; }
+.timelineRow { display: grid; grid-template-columns: minmax(70px, 105px) minmax(70px, 1fr); align-items: center; gap: 9px; }
+.timelineRow > strong { overflow: hidden; color: var(--text-secondary); font-family: var(--font-mono); font-size: 9px; text-overflow: ellipsis; }
+.timelineTrack { position: relative; height: 15px; overflow: hidden; border: 1px solid var(--border); border-radius: 999px; background: repeating-linear-gradient(90deg, var(--bg-secondary) 0 9%, color-mix(in srgb, var(--border) 65%, var(--bg-secondary)) 9% 9.3%); }
+.timelineBar { position: absolute; top: 1px; bottom: 1px; min-width: 3px; border-radius: 999px; background: linear-gradient(90deg, color-mix(in srgb, var(--node-color) 65%, #5eead4), var(--node-color)); box-shadow: 0 0 8px color-mix(in srgb, var(--node-color) 42%, transparent); transform-origin: left; animation: timeline-draw .55s cubic-bezier(.2,.8,.2,1) var(--bar-delay, 0ms) both; }
+.timelineAxis { display: flex; justify-content: space-between; margin-left: clamp(78px, 15vw, 114px); color: var(--text-muted); font-family: var(--font-mono); font-size: 9px; }
+.timelineNote { display: flex; align-items: center; gap: 5px; margin: 0; color: var(--text-muted); font-size: 9px; }
+.timelineNote svg { color: var(--node-color); }
+.policyDetails { padding-top: 10px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 10px; line-height: 1.55; }
+.policyDetails summary { color: var(--text-secondary); font-weight: 720; cursor: pointer; }
+.policyDetails summary::marker { color: var(--node-color); }
+.ruleGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 9px; }
+.ruleGrid p { margin: 0; padding: 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); }
+.ruleGrid strong { display: block; margin-bottom: 4px; color: var(--text-primary); font-size: 9px; }
+@keyframes timeline-draw { from { transform: scaleX(.18); opacity: .5; } to { transform: scaleX(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .timelineBar { animation: none; } .jobCard { transition: none; } }
+@media (max-width: 760px) { .section { padding: 16px 14px; } .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 325px), 1fr)); } }
+@media (max-width: 540px) { .sectionHeader { flex-direction: column; } .grid { grid-template-columns: minmax(0, 1fr); } .decisionPair { grid-template-columns: 1fr; } .jobIdentity { align-items: flex-start; flex-direction: column; gap: 2px; } .jobIdentity span { text-align: left; } .timelineRow { grid-template-columns: minmax(58px, 76px) minmax(60px, 1fr); gap: 6px; } .timelineAxis { margin-left: 82px; } .ruleGrid { grid-template-columns: 1fr; } }

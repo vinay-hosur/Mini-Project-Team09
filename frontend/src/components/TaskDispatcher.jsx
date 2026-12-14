@@ -12,18 +12,18 @@ const MAX_FILE_BYTES = 20 * 1024 * 1024
 const MAX_BATCH_BYTES = 100 * 1024 * 1024
 
 const WORKLOADS = [
-  { id: 'qr_generator', category: 'Quick', complexity: 'QUICK', icon: QrCode, color: '#8072ff', title: 'Link QR maker', description: 'Create a crisp QR image from any public web link.', formats: 'HTTP or HTTPS link', accept: '', extensions: [] },
-  { id: 'data_preprocessing', category: 'Quick', complexity: 'QUICK', icon: FileCheck2, color: '#3ec8a0', title: 'Data preprocessing', description: 'Standardize headers and cells, remove blank rows, and deduplicate CSV records.', formats: '.csv · UTF-8', accept: '.csv,text/csv', extensions: ['.csv'] },
-  { id: 'csv_json_converter', category: 'Standard', complexity: 'STANDARD', icon: FileJson, color: '#62a8ff', title: 'CSV ↔ JSON', description: 'Move tabular data between spreadsheet and API-friendly formats.', formats: '.csv or .json', accept: '.csv,.json', extensions: ['.csv', '.json'] },
-  { id: 'image_optimizer', category: 'Standard', complexity: 'STANDARD', icon: Image, color: '#ff9b69', title: 'Image optimizer', description: 'Resize photos and reduce file size with clean WebP exports.', formats: '.png, .jpg, .jpeg, .webp', accept: '.png,.jpg,.jpeg,.webp', extensions: ['.png', '.jpg', '.jpeg', '.webp'] },
-  { id: 'pdf_brief', category: 'Advanced', complexity: 'ADVANCED', icon: FileText, color: '#ff7f9b', title: 'PDF brief', description: 'Extract page count, key terms, metadata, and selectable text.', formats: '.pdf · up to 500 pages', accept: '.pdf,application/pdf', extensions: ['.pdf'] },
-  { id: 'file_integrity', category: 'Advanced', complexity: 'ADVANCED', icon: Fingerprint, color: '#e7b752', title: 'File integrity check', description: 'Generate a SHA-256 checksum to verify downloads and backups.', formats: 'Any file · 20 MB max', accept: '', extensions: [] },
+  { id: 'qr_generator', category: 'Quick', complexity: 'QUICK', icon: QrCode, color: '#8072ff', title: 'Link QR maker', description: 'Generate a QR image from a public web link.', formats: 'HTTP or HTTPS link', accept: '', extensions: [] },
+  { id: 'data_preprocessing', category: 'Quick', complexity: 'QUICK', icon: FileCheck2, color: '#3ec8a0', title: 'Data preprocessing', description: 'Clean headers, blank rows, and duplicate records.', formats: '.csv · UTF-8', accept: '.csv,text/csv', extensions: ['.csv'] },
+  { id: 'csv_json_converter', category: 'Standard', complexity: 'STANDARD', icon: FileJson, color: '#62a8ff', title: 'CSV ↔ JSON', description: 'Convert spreadsheet data for API use.', formats: '.csv or .json', accept: '.csv,.json', extensions: ['.csv', '.json'] },
+  { id: 'image_optimizer', category: 'Standard', complexity: 'STANDARD', icon: Image, color: '#ff9b69', title: 'Image optimizer', description: 'Resize and compress images as WebP.', formats: '.png, .jpg, .jpeg, .webp', accept: '.png,.jpg,.jpeg,.webp', extensions: ['.png', '.jpg', '.jpeg', '.webp'] },
+  { id: 'pdf_brief', category: 'Advanced', complexity: 'ADVANCED', icon: FileText, color: '#ff7f9b', title: 'PDF brief', description: 'Summarize pages, key terms, and metadata.', formats: '.pdf · up to 500 pages', accept: '.pdf,application/pdf', extensions: ['.pdf'] },
+  { id: 'file_integrity', category: 'Advanced', complexity: 'ADVANCED', icon: Fingerprint, color: '#e7b752', title: 'File integrity check', description: 'Verify a file with its SHA-256 checksum.', formats: 'Any file', accept: '', extensions: [] },
 ]
 
 const GROUPS = [
-  { label: 'QUICK', caption: 'Fast everyday jobs', category: 'Quick' },
-  { label: 'STANDARD', caption: 'Useful file transforms', category: 'Standard' },
-  { label: 'ADVANCED', caption: 'Deeper file checks', category: 'Advanced' },
+  { label: 'QUICK', category: 'Quick' },
+  { label: 'STANDARD', category: 'Standard' },
+  { label: 'ADVANCED', category: 'Advanced' },
 ]
 
 function makeId() {
@@ -145,7 +145,9 @@ export default function TaskDispatcher({ onTaskSubmitted }) {
     }
 
     const formData = new FormData()
-    formData.append('manifest', JSON.stringify(jobs))
+    formData.append('manifest', JSON.stringify({
+      jobs,
+    }))
     files.forEach(file => formData.append('files', file))
 
     setSubmitting(true)
@@ -182,7 +184,7 @@ export default function TaskDispatcher({ onTaskSubmitted }) {
       <div className={styles.queueInfo}>
         <div><span className={styles.queuePulse} /><strong>One mixed batch</strong><small>Same task or different task</small></div>
         <i />
-        <div><strong>First Fit · Min-Min · Max-Min</strong><small>Selected by task size and complexity</small></div>
+        <div><strong>Automatic for every job</strong><small>Task type, input size, and worker capacity drive scheduling</small></div>
         <i />
         <div><strong>50 items · 100 MB per batch</strong><small>20 MB maximum per file</small></div>
       </div>
@@ -192,10 +194,11 @@ export default function TaskDispatcher({ onTaskSubmitted }) {
           <div><span className={styles.sectionEyebrow}>01 / CHOOSE YOUR TASKS</span><h3>Add one or more tasks to the batch</h3></div>
           <span className={styles.catalogHint}>Add the same task more than once to make separate file groups.</span>
         </div>
+
         <div className={styles.catalogGroups}>
           {GROUPS.map(group => (
             <div className={styles.catalogGroup} key={group.label}>
-              <div className={styles.groupHeading}><span>{group.label}</span><small>{group.caption}</small></div>
+              <div className={styles.groupHeading}><span>{group.label}</span><small>{WORKLOADS.filter(task => task.category === group.category).length} tools</small></div>
               <div className={styles.taskGrid}>
                 {WORKLOADS.filter(task => task.category === group.category).map(task => {
                   const TaskIcon = task.icon

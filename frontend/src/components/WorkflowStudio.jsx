@@ -1,27 +1,28 @@
-import { useState, useEffect } from 'react'
-import { Activity, Archive, ArrowDownToLine, BadgeCheck, CircleAlert, Clock3, FileInput, Fingerprint, GitBranch, Lightbulb, Palette, Server, Sparkles, Zap } from 'lucide-react'
-import { apiFetch } from '../api'
+import { Activity, BadgeCheck, CircleAlert, Clock3, FileInput, Fingerprint, GitBranch, Lightbulb, Palette, Server, Sparkles, Zap } from 'lucide-react'
 import styles from './WorkflowStudio.module.css'
 import { getWorkerName } from './workerSeries'
 
 const STEPS = [
-  { id: 'upload', label: 'Upload & Validation', icon: FileInput },
-  { id: 'route', label: 'Cluster Routing', icon: GitBranch },
-  { id: 'exec', label: 'Node Execution', icon: Server },
-  { id: 'done', label: 'Artifact Ready', icon: BadgeCheck },
+  { id: 'validate', label: 'Validate request', icon: FileInput },
+  { id: 'allocate', label: 'Choose worker', icon: GitBranch },
+  { id: 'dispatch', label: 'Send task', icon: Activity },
+  { id: 'worker', label: 'Worker queue', icon: Server },
+  { id: 'report', label: 'Save result', icon: BadgeCheck },
 ]
 
+const QUEUE_LABELS = { FCFS: 'First come, first served', SJF: 'Shortest job first', RR: 'Round Robin' }
+
 function getStepState(stage, stepIndex) {
-  // Returns: 'idle' | 'active' | 'done' | 'error'
-  if (stage === 'FAILED' && stepIndex === 2) return 'error'
   if (stage === 'COMPLETED') return 'done'
-  const activeStep = { UPLOADED: 0, QUEUED: 2, ROUTED: 2, RUNNING: 2 }[stage] ?? 0
+  if (stage === 'DISPATCH_FAILED') return stepIndex === 2 ? 'error' : stepIndex < 2 ? 'done' : 'idle'
+  if (stage === 'FAILED') return stepIndex === 3 ? 'error' : stepIndex < 3 ? 'done' : 'idle'
+  const activeStep = { SUBMITTED: 0, QUEUED: 2, READY: 3, RUNNING: 3, PAUSED: 3 }[stage] ?? 0
   if (stepIndex < activeStep) return 'done'
   if (stepIndex === activeStep) return 'active'
   return 'idle'
 }
 
-function WorkflowStep({ step, index, stage, assignedNode }) {
+function WorkflowStep({ step, index, stage, assignedNode, localPolicy, queuePosition }) {
   const state = getStepState(stage, index)
   return (
     <div className={`${styles.step} ${styles[state]}`}>
@@ -32,8 +33,12 @@ function WorkflowStep({ step, index, stage, assignedNode }) {
         <span className={styles.stepLabel}>{step.label}</span>
         <span className={styles.stepStatus}>
           {state === 'done' && index === 1 && assignedNode ? `→ ${getWorkerName(assignedNode)}` :
+           state === 'active' && index === 3 && stage === 'PAUSED' ? 'Yielded at a safe checkpoint' :
+           state === 'active' && index === 3 && stage === 'READY' ? `Queue #${queuePosition || '—'}` :
+           state === 'active' && index === 3 ? `${QUEUE_LABELS[localPolicy] || 'Worker queue'} running` :
+           state === 'active' && index === 2 ? 'Waiting for worker confirmation' :
            state === 'done' ? 'Completed' :
-           state === 'active' ? 'In Progress...' :
+           state === 'active' ? 'In progress…' :
            state === 'error' ? 'Failed' : 'Waiting'}
         </span>
       </div>
@@ -41,218 +46,110 @@ function WorkflowStep({ step, index, stage, assignedNode }) {
   )
 }
 
-export default function WorkflowStudio({ activeTask, onClear }) {
-  const [preview, setPreview] = useState(null)
-
+export default function WorkflowStudio({ activeTask, onOpenHistory }) {
   const task = activeTask
   const stage = task?.status || ''
-  const taskId = task?.task_id
-  const taskStatus = task?.status
-  const outputFile = task?.output_file
-  const resultUrl = taskStatus === 'COMPLETED' && outputFile
-    ? `/tasks/${encodeURIComponent(taskId)}/artifact/output`
-    : ''
-
-  // Determine workflow display stage from task status
-  const workflowStage = stage === 'COMPLETED' ? 'COMPLETED' :
-                        stage === 'RUNNING' ? 'RUNNING' :
-                        stage === 'QUEUED' ? 'QUEUED' :
-                        stage === 'FAILED' ? 'FAILED' : 'UPLOADED'
-
-  useEffect(() => {
-    if (taskStatus !== 'COMPLETED' || !outputFile) return
-    const controller = new AbortController()
-    let objectUrl
-    apiFetch(resultUrl, { signal: controller.signal })
-      .then(response => {
-        if (!response.ok) throw new Error(`Artifact request returned ${response.status}`)
-        return response.blob()
-      })
-      .then(async blob => {
-        objectUrl = URL.createObjectURL(blob)
-        const text = /\.(txt|json|csv)$/i.test(outputFile) ? await blob.text() : null
-        if (controller.signal.aborted) {
-          URL.revokeObjectURL(objectUrl)
-          return
-        }
-        setPreview({ taskId, text, url: objectUrl })
-      })
-      .catch(error => {
-        if (error.name === 'AbortError') return
-        console.error('Unable to load task output artifact:', error)
-        setPreview({ taskId, error: 'The output could not be loaded. Please try again.' })
-      })
-    return () => {
-      controller.abort()
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
-  }, [taskId, taskStatus, outputFile, resultUrl])
-
-  const isImage = outputFile && (
-    outputFile.endsWith('.png') ||
-    outputFile.endsWith('.jpg') ||
-    outputFile.endsWith('.jpeg') ||
-    outputFile.endsWith('.webp')
-  )
-  const isArchive = outputFile?.endsWith('.zip')
-  const downloadName = outputFile?.replaceAll('\\', '/').split('/').pop() || `${taskId}_result`
-
-  const showWorkflow = !!task
+  const workflowStage = ['COMPLETED', 'DISPATCH_FAILED', 'FAILED'].includes(stage)
+    ? stage
+    : ['RUNNING', 'PAUSED', 'READY', 'QUEUED', 'SUBMITTED'].includes(stage) ? stage : 'SUBMITTED'
 
   return (
-    <section className={styles.card} id="workflow-studio">
+    <section className={styles.card} id="workflow-studio" aria-labelledby="execution-flow-title">
       <div className={styles.header}>
         <div className={styles.titleGroup}>
           <span><Palette size={18} /></span>
           <div>
-            <h2 className={styles.title}>Live Output Studio</h2>
-            <p className={styles.sub}>Workflow execution & result preview</p>
+            <h2 className={styles.title} id="execution-flow-title">Live execution flow</h2>
+            <p className={styles.sub}>Follow a task from validation through worker selection, execution, and results.</p>
           </div>
         </div>
-        <div className={styles.headerRight}>
-          {task && (
-            <span className={`${styles.statusBadge} ${styles['badge_' + stage]}`}>
-              {stage || 'IDLE'}
-            </span>
-          )}
-          {task && <button className={styles.clearBtn} onClick={onClear} title="Clear Studio">✕</button>}
-        </div>
+        {task && <span className={`${styles.statusBadge} ${styles['badge_' + stage]}`}>{stage}</span>}
       </div>
 
-      {/* Workflow Stepper — always shows when a task is active */}
-      {showWorkflow && (
-        <div className={styles.stepper}>
-          {STEPS.map((step, i) => (
-            <div key={step.id} className={styles.stepWrap}>
-              <WorkflowStep step={step} index={i} stage={workflowStage} assignedNode={task?.assigned_node} />
-              {i < STEPS.length - 1 && (
-                <div className={`${styles.connector} ${getStepState(workflowStage, i) === 'done' ? styles.connectorDone : ''}`} />
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Task metadata chip bar */}
       {task && (
         <div className={styles.metaChips}>
           <span className={styles.metaChip}><Fingerprint size={13} />{task.task_id}</span>
-          <span className={styles.metaChip}><Server size={13} />{task.assigned_node ? getWorkerName(task.assigned_node) : '—'}</span>
+          <span className={styles.metaChip}><Server size={13} />{task.assigned_node ? getWorkerName(task.assigned_node) : 'Awaiting allocation'}</span>
           <span className={styles.metaChip}><Zap size={13} />{task.algorithm || 'Auto'}</span>
+          <span className={styles.metaChip}><Activity size={13} />{task.local_policy || 'Auto'}{task.local_policy === 'RR' ? ` · q=${task.time_quantum}s` : ''}</span>
           {task.execution_time > 0 && <span className={styles.metaChip}><Clock3 size={13} />{task.execution_time.toFixed(3)}s</span>}
         </div>
       )}
 
-      {/* Main content area */}
       <div className={styles.studioContent}>
         {!task && (
           <div className={styles.placeholder}>
             <div className={styles.placeholderOrb} />
             <div className={styles.placeholderIcon}><Sparkles size={22} /></div>
-            <h3>No Active Task</h3>
-            <p>Submit a workload from the Dispatcher panel. Your generated output will render here with download capability.</p>
+            <h3>Execution flow is idle</h3>
+            <p>Submit a workload to watch its progress. Completed artifacts are available from History.</p>
             <div className={styles.placeholderSteps}>
-              {STEPS.map(s => (
-                <div key={s.id} className={styles.placeholderStep}>
-                  <s.icon size={13} />
-                  <span>{s.label}</span>
+              {STEPS.map(step => (
+                <div key={step.id} className={styles.placeholderStep}>
+                  <step.icon size={13} />
+                  <span>{step.label}</span>
                 </div>
               ))}
             </div>
           </div>
         )}
 
-        {task && stage === 'SUBMITTED' && (
+        {task && ['SUBMITTED', 'QUEUED', 'READY', 'PAUSED', 'RUNNING'].includes(stage) && (
           <div className={styles.loaderBox}>
             <div className={styles.loaderRing}>
               <div className={styles.spinnerOuter} />
               <div className={styles.spinnerInner} />
-              <span className={styles.loaderIcon}><Activity size={22} /></span>
+              <span className={styles.loaderIcon}>{stage === 'READY' || stage === 'QUEUED' ? <Clock3 size={22} /> : <Activity size={22} />}</span>
             </div>
-            <h3>Preparing workload</h3>
-            <p>Task <strong>{task.task_id}</strong> is being validated and routed to the cluster.</p>
+            <h3>{
+              stage === 'SUBMITTED' ? 'Preparing workload' :
+              stage === 'QUEUED' ? `Connecting to ${task.assigned_node ? getWorkerName(task.assigned_node) : 'a worker'}` :
+              stage === 'READY' ? `Worker queue position ${task.queue_position || '—'}` :
+              stage === 'PAUSED' ? 'Round Robin yielded at a safe checkpoint' :
+              `Executing on ${task.assigned_node ? getWorkerName(task.assigned_node) : 'a cluster worker'}`
+            }</h3>
+            <p>{
+              stage === 'SUBMITTED' ? <>Task <strong>{task.task_id}</strong> is being validated and routed by the scheduler.</> :
+              stage === 'QUEUED' ? <>The worker queue becomes active after the worker confirms receipt.</> :
+              stage === 'READY' ? <>The task is ready on <strong>{task.assigned_node ? getWorkerName(task.assigned_node) : 'the selected worker'}</strong> and will use <strong>{QUEUE_LABELS[task.local_policy] || 'the automatic queue strategy'}</strong>.</> :
+              stage === 'PAUSED' ? <>Task <strong>{task.task_id}</strong> will resume after the next ready job receives its time slice.</> :
+              <>Task <strong>{task.task_id}</strong> is running with the <strong>{task.algorithm}</strong> strategy.</>
+            }</p>
+            {stage === 'RUNNING' && <div className={styles.loaderDots}><span /><span /><span /></div>}
           </div>
         )}
 
-        {task && stage === 'QUEUED' && (
-          <div className={styles.loaderBox}>
-            <div className={styles.loaderRing}>
-              <div className={styles.spinnerOuter} />
-              <div className={styles.spinnerInner} />
-              <span className={styles.loaderIcon}><Clock3 size={22} /></span>
-            </div>
-            <h3>Queued for {task.assigned_node ? getWorkerName(task.assigned_node) : 'a worker'}</h3>
-            <p>Task <strong>{task.task_id}</strong> is ready and waiting for execution.</p>
+        {task && stage === 'COMPLETED' && (
+          <div className={styles.resultNotice}>
+            <BadgeCheck size={24} />
+            <div><h3>Workload complete</h3><p>Its output is saved in History with the task record and execution metrics.</p></div>
+            <button className={styles.historyBtn} type="button" onClick={onOpenHistory}>Open History</button>
           </div>
         )}
 
-        {task && stage === 'RUNNING' && (
-          <div className={styles.loaderBox}>
-            <div className={styles.loaderRing}>
-              <div className={styles.spinnerOuter} />
-              <div className={styles.spinnerInner} />
-              <span className={styles.loaderIcon}><Activity size={22} /></span>
-            </div>
-            <h3>Executing on {task.assigned_node ? getWorkerName(task.assigned_node) : 'a cluster worker'}</h3>
-            <p>Task <strong>{task.task_id}</strong> is running with the <strong>{task.algorithm}</strong> strategy.</p>
-            <div className={styles.loaderDots}>
-              <span /><span /><span />
-            </div>
-          </div>
-        )}
-
-        {task && stage === 'COMPLETED' && task.output_file && (
-          <div className={styles.resultBox}>
-            {isImage ? (
-              <div className={styles.imageResult}>
-                {preview?.taskId === taskId && preview.url
-                  ? <img src={preview.url} alt="Task Result" className={styles.resultImage} />
-                  : <p>{preview?.taskId === taskId ? preview.error || 'Loading output…' : 'Loading output…'}</p>}
-              </div>
-            ) : isArchive ? (
-              <div className={styles.archiveResult}>
-                <span><Archive size={28} /></span>
-                <strong>Your organized archive is ready.</strong>
-                <p>Download the ZIP to browse files sorted into Images, Documents, Sheets, Media, Code, and Other.</p>
-              </div>
-            ) : (
-              <div className={styles.textResult}>
-                <pre className={styles.preCode}>{preview?.taskId === taskId ? preview.error || preview.text || 'The output file is empty.' : 'Preparing preview…'}</pre>
-              </div>
-            )}
-            <div className={styles.downloadBar}>
-              <div className={styles.downloadInfo}>
-                <span className={styles.resultReady}><BadgeCheck size={15} /> Processing complete</span>
-                <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
-                  Exec: {task.execution_time?.toFixed(3)}s · Worker: {task.assigned_node ? getWorkerName(task.assigned_node) : '—'}
-                </span>
-              </div>
-              <a
-                href={preview?.taskId === taskId ? preview.url : undefined}
-                download={downloadName}
-                className={styles.downloadBtn}
-                aria-disabled={preview?.taskId !== taskId || !preview.url}
-              >
-                <ArrowDownToLine size={15} /> Download output
-              </a>
-            </div>
-          </div>
-        )}
-
-        {task && stage === 'FAILED' && (
+        {task && ['FAILED', 'DISPATCH_FAILED'].includes(stage) && (
           <div className={styles.failedBox}>
             <div className={styles.failedIcon}><CircleAlert size={38} /></div>
-            <h3>Execution Failed</h3>
+            <h3>{stage === 'DISPATCH_FAILED' ? 'Worker dispatch failed' : 'Execution failed'}</h3>
             <div className={styles.errorDetail}>
-              <label>Diagnostic Message</label>
+              <label>Diagnostic message</label>
               <pre>{task.error_message || 'An unexpected error occurred during execution.'}</pre>
             </div>
             <div className={styles.remediation}>
               <strong><Lightbulb size={14} /> Recommended action</strong>
-              <p>Verify your input file format matches the task requirements and resubmit.</p>
+              <p>Verify the input file format matches the workload requirements, then resubmit.</p>
             </div>
           </div>
         )}
+
+        <div className={styles.stepper}>
+          {STEPS.map((step, index) => (
+            <div key={step.id} className={styles.stepWrap}>
+              <WorkflowStep step={step} index={index} stage={workflowStage} assignedNode={task?.assigned_node} localPolicy={task?.local_policy} queuePosition={task?.queue_position} />
+              {index < STEPS.length - 1 && <div className={`${styles.connector} ${getStepState(workflowStage, index) === 'done' ? styles.connectorDone : ''}`} />}
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   )

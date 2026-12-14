@@ -20,6 +20,16 @@
 .sectionTitle { font-size: 15px; font-weight: 700; }
 .sectionSub { font-size: 13px; color: var(--text-muted); margin-top: 3px; }
 
+.liveSummary { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; }
+.liveStats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.liveStats article { display: flex; min-width: 0; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-top: 2px solid var(--accent-indigo); border-radius: 11px; background: var(--bg-secondary); }
+.liveStats article:nth-child(2) { border-top-color: var(--accent-cyan); }
+.liveStats article:nth-child(3) { border-top-color: var(--accent-amber); }
+.liveStats article:nth-child(4) { border-top-color: var(--accent-emerald); }
+.liveStats span { color: var(--text-muted); font-size: 10px; }
+.liveStats strong { color: var(--text-primary); font-family: var(--font-mono); font-size: 20px; font-variant-numeric: tabular-nums; }
+.liveStats strong small { color: var(--text-muted); font-family: var(--font-sans); font-size: 11px; font-weight: 500; }
+
 .grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -35,7 +45,8 @@
   padding: 18px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
+  align-self: stretch;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 .chartCard:hover {
@@ -63,9 +74,9 @@
   white-space: nowrap;
 }
 
-.chartBody { height: 220px; position: relative; min-width: 0; }
+.chartBody { position: relative; width: 100%; height: 220px; min-width: 0; }
 .chartBody canvas { max-width: 100%; }
-.activityChartBody { display: flex; height: 245px; flex-direction: column; gap: 2px; }
+.activityChartBody { display: flex; width: 100%; height: 100%; min-height: 0; flex-direction: column; gap: 2px; }
 .activitySummary { display: flex; height: 40px; flex: 0 0 auto; align-items: center; gap: 8px; }
 .activitySummary strong { color: var(--text-primary); font-family: var(--font-display); font-size: 25px; letter-spacing: -.05em; line-height: 1; }
 .activitySummary > span { color: var(--text-muted); font-size: 10px; }
@@ -76,3 +87,4 @@
 @media (max-width: 1000px) {
   .grid { grid-template-columns: 1fr; }
 }
+@media (max-width: 650px) { .liveStats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

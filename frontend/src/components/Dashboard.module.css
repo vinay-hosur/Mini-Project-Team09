@@ -78,6 +78,9 @@
 .statusFAILED { color: var(--accent-rose); }
 .statusRUNNING { color: var(--accent-indigo); }
 .statusQUEUED, .statusSUBMITTED { color: var(--accent-amber); }
+.statusREADY { color: var(--accent-cyan); }
+.statusPAUSED { color: #8b5cf6; }
+.statusDISPATCH_FAILED { color: var(--accent-rose); }
 .recentTaskTime { min-width: 48px; color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; text-align: right; }
 .emptyRecent { display: flex; align-items: center; flex-direction: column; gap: 7px; padding: 21px 12px 10px; color: var(--text-muted); font-size: 13px; text-align: center; }
 .emptyRecent strong { color: var(--text-primary); }

@@ -45,7 +45,7 @@ function MiniSparkline({ values, color }) {
   return <canvas ref={canvasRef} width={80} height={28} className={styles.sparkline} />
 }
 
-function NodeCard({ nodeId, nodeData, tasks, cpuHistory }) {
+function NodeCard({ nodeId, nodeData, cpuHistory }) {
   const info = { name: getWorkerName(nodeId), color: getWorkerColor(nodeId).line }
   const cpu = nodeData?.cpu_usage ?? 0
   const ram = nodeData?.ram_usage ?? 0
@@ -54,14 +54,6 @@ function NodeCard({ nodeId, nodeData, tasks, cpuHistory }) {
   const isBackup = nodeData?.role === 'Backup'
   const history = cpuHistory?.[nodeId] || []
   const totalRamGb = Number(nodeData?.total_ram_gb || 0)
-  const nodeTasks = tasks.filter(task => task.assigned_node === nodeId)
-  const completed = nodeTasks.filter(task => task.status === 'COMPLETED').length
-  const active = nodeTasks.filter(task => ['RUNNING', 'QUEUED', 'SUBMITTED'].includes(task.status)).length
-  const failed = nodeTasks.filter(task => task.status === 'FAILED').length
-  const completedTasks = nodeTasks.filter(task => task.status === 'COMPLETED')
-  const averageRuntime = completedTasks.length
-    ? completedTasks.reduce((total, task) => total + Number(task.execution_time || 0), 0) / completedTasks.length
-    : null
   const spec = nodeData ? `${Number(nodeData.cpu_cores || 0)} vCPU · ${totalRamGb} GB RAM` : 'Capacity unavailable'
 
   const cpuPct = Math.min(100, Math.max(0, cpu))
@@ -117,18 +109,6 @@ function NodeCard({ nodeId, nodeData, tasks, cpuHistory }) {
         <div className={styles.detailStat}>
           <span>Memory capacity</span><strong>{nodeData ? `${totalRamGb} GB` : '—'}</strong>
         </div>
-        <div className={styles.detailStat}>
-          <span>Assigned workloads</span><strong>{nodeTasks.length}</strong>
-        </div>
-        <div className={styles.detailStat}>
-          <span>Mean execution</span><strong>{averageRuntime === null ? '—' : `${averageRuntime.toFixed(2)}s`}</strong>
-        </div>
-      </div>
-
-      <div className={styles.taskCounts} aria-label={`${nodeId} workload outcomes`}>
-        <span><i className={styles.completedDot} />{completed} completed</span>
-        <span><i className={styles.activeDot} />{active} active</span>
-        <span><i className={styles.failedDot} />{failed} failed</span>
       </div>
 
       {/* Mini Sparkline */}
@@ -136,11 +116,12 @@ function NodeCard({ nodeId, nodeData, tasks, cpuHistory }) {
         <span className={styles.sparkLabel}>CPU Trend</span>
         <MiniSparkline values={isOnline ? history : []} color={info.color} />
       </div>
+
     </div>
   )
 }
 
-export default function NodeFleet({ nodes, tasks, cpuHistory }) {
+export default function NodeFleet({ nodes, cpuHistory }) {
   return (
     <section className={styles.section}>
       <div className={styles.sectionHeader}>
@@ -149,7 +130,7 @@ export default function NodeFleet({ nodes, tasks, cpuHistory }) {
           <div>
             <span className={styles.sectionEyebrow}>ALL WORKERS</span>
             <h2 className={styles.sectionTitle}>Resources &amp; current load</h2>
-            <p className={styles.sectionSub}>Capacity, utilization, and active work for every worker.</p>
+            <p className={styles.sectionSub}>Capacity, CPU/RAM utilization, and live CPU trends for every worker.</p>
           </div>
         </div>
         <div className={styles.liveBadge}>
@@ -158,8 +139,8 @@ export default function NodeFleet({ nodes, tasks, cpuHistory }) {
         </div>
       </div>
       <div className={styles.grid}>
-        {getWorkerSeries(nodes, tasks, { includeOffline: true }).map(({ id }) => (
-          <NodeCard key={id} nodeId={id} nodeData={nodes[id]} tasks={tasks} cpuHistory={cpuHistory} />
+        {getWorkerSeries(nodes, { includeOffline: true }).map(({ id }) => (
+          <NodeCard key={id} nodeId={id} nodeData={nodes[id]} cpuHistory={cpuHistory} />
         ))}
       </div>
     </section>

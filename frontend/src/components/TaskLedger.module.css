@@ -227,6 +227,7 @@
   color: var(--text-muted);
   font-style: italic;
 }
+.resultExpired { color: var(--text-muted); font-size: 11px; font-weight: 650; }
 .deleteMessage {
   display: flex;
   align-items: center;
@@ -374,3 +375,20 @@
   .numCol { font-size: 10px; }
   .viewBtn, .failBtn { padding: 7px 10px; }
 }
+
+.resultModalCard { display: flex; width: min(100%, 900px); max-width: 900px; max-height: min(88vh, 900px); flex-direction: column; }
+.resultHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 20px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--accent-emerald) 5%, var(--bg-card)); }
+.resultTitleRow { display: flex; align-items: center; gap: 11px; color: var(--accent-emerald); }
+.resultTitleRow h2 { color: var(--text-primary); font-size: 17px; font-weight: 750; }
+.resultTitleRow span { display: block; margin-top: 3px; color: var(--text-muted); font-size: 12px; }
+.resultMetadata { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--border); }
+.resultMetadata span { padding: 5px 8px; border: 1px solid var(--border); border-radius: 7px; color: var(--text-secondary); background: var(--bg-secondary); font-size: 11px; }
+.artifactPreview { display: flex; min-height: 160px; flex: 1; align-items: center; justify-content: center; overflow: auto; padding: 18px 20px; background: var(--bg-secondary); }
+.artifactImage { display: block; max-width: 100%; max-height: 55vh; object-fit: contain; border-radius: 8px; }
+.artifactText { width: 100%; max-height: 55vh; overflow: auto; padding: 14px; border: 1px solid var(--border); border-radius: 9px; color: var(--text-primary); background: var(--bg-card); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.artifactMessage, .artifactError { color: var(--text-secondary); font-size: 13px; text-align: center; }
+.artifactError { color: var(--accent-rose); }
+.resultFooter { display: flex; align-items: center; justify-content: flex-end; gap: 9px; padding: 14px 20px; border-top: 1px solid var(--border); }
+.resultCloseBtn, .resultDownloadBtn { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-secondary); background: var(--bg-card); font-size: 12px; font-weight: 700; }
+.resultDownloadBtn { border-color: var(--accent-indigo); color: #fff; background: var(--accent-indigo); }
+.resultDownloadDisabled { pointer-events: none; opacity: .5; }

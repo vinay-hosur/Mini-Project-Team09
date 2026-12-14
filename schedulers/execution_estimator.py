@@ -1,15 +1,22 @@
 import os
 
-def estimate_execution_time(task_type: str, input_file: str, node_info: dict) -> float:
+def estimate_execution_time(
+    task_type: str,
+    input_file: str | None,
+    node_info: dict,
+    input_size_bytes: int | None = None,
+) -> float:
     """
     Estimates execution time based on file size, task complexity factor, and node CPU capacity.
     """
     file_size_mb = 1.0
     if input_file and os.path.exists(input_file):
         try:
-            file_size_mb = max(0.2, os.path.getsize(input_file) / (1024 * 1024))
+            file_size_mb = os.path.getsize(input_file) / (1024 * 1024)
         except Exception:
             file_size_mb = 1.0
+    elif input_size_bytes is not None and input_size_bytes > 0:
+        file_size_mb = input_size_bytes / (1024 * 1024)
 
     # Base complexity weights per task type
     weights = {
@@ -19,12 +26,6 @@ def estimate_execution_time(task_type: str, input_file: str, node_info: dict) ->
         "file_integrity": 0.6,
         "qr_generator": 0.5,
         "csv_json_converter": 1.2,
-        "image_processing": 2.5,
-        "csv_profiler": 1.8,
-        "audio_processing": 3.0,
-        "csv_deduplicator": 1.8,
-        "image_palette": 2.1,
-        "text_analyzer": 0.9,
     }
     
     base_weight = weights.get(task_type, 2.0)

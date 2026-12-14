@@ -2,18 +2,19 @@ import { useMemo } from 'react'
 import { Activity, ChartColumn, CircleDot, Server, TrendingUp } from 'lucide-react'
 import { getWorkerSeries } from './workerSeries'
 import CpuUtilizationChart from './CpuUtilizationChart'
+import WorkerComparisonChart from './WorkerComparisonChart'
 import {
   Chart as ChartJS, CategoryScale, LinearScale, PointElement,
-  BarController, BarElement, PieController, ArcElement, RadarController,
-  RadialLinearScale, LineController, LineElement, Filler, Tooltip, Legend
+  BarController, BarElement, PieController, ArcElement,
+  LineController, LineElement, Filler, Tooltip, Legend
 } from 'chart.js'
-import { Bar, Line, Pie, Radar } from 'react-chartjs-2'
+import { Bar, Line, Pie } from 'react-chartjs-2'
 import styles from './AnalyticsGrid.module.css'
 
 ChartJS.register(
   CategoryScale, LinearScale, PointElement,
-  BarController, BarElement, PieController, ArcElement, RadarController,
-  RadialLinearScale, LineController, LineElement, Filler, Tooltip, Legend
+  BarController, BarElement, PieController, ArcElement,
+  LineController, LineElement, Filler, Tooltip, Legend
 )
 
 function getChartColors(theme) {
@@ -31,7 +32,6 @@ const WORKLOAD_CATEGORIES = {
   image_optimizer: 'Image optimizer',
   pdf_brief: 'PDF brief',
   file_integrity: 'File integrity check',
-  ascii_art: 'Legacy text workload',
 }
 
 function parseTaskDate(value) {
@@ -97,7 +97,7 @@ function WeeklyActivityChart({ tasks, theme, activityDay }) {
       tooltip: { callbacks: { label: context => ` ${context.parsed.y} ${context.parsed.y === 1 ? 'workload' : 'workloads'}` } },
     },
   }
-  return <div className={`${styles.chartBody} ${styles.activityChartBody}`}><div className={styles.activitySummary}><strong>{total}</strong><span>workloads started</span><small><i /> LIVE</small></div>{days.length ? <Line data={data} options={options} /> : <div className={styles.chartEmpty}>Waiting for the first cluster heartbeat.</div>}</div>
+  return <div className={styles.activityChartBody}><div className={styles.activitySummary}><strong>{total}</strong><span>workloads started</span><small><i /> LIVE</small></div>{days.length ? <Line data={data} options={options} /> : <div className={styles.chartEmpty}>Waiting for the first cluster heartbeat.</div>}</div>
 }
 
 // 1. Workload Category Bar Chart
@@ -146,40 +146,34 @@ function WorkloadBarChart({ tasks, theme }) {
   return <Bar data={data} options={opts} />
 }
 
-function CapacityRadarChart({ theme, nodes, tasks }) {
+function WorkerLoadChart({ theme, nodes, tasks }) {
   const { grid, text } = getChartColors(theme)
-  const workers = getWorkerSeries(nodes, tasks)
-  const nodeIds = workers.map(worker => worker.id)
-  const maxCpuCores = Math.max(...nodeIds.map(id => Number(nodes[id]?.cpu_cores || 0)), 1)
-  const maxRamGb = Math.max(...nodeIds.map(id => Number(nodes[id]?.total_ram_gb || 0)), 1)
+  const workers = getWorkerSeries(nodes)
+  if (!workers.length) return <div className={styles.chartEmpty}>Live worker details appear when a node is online.</div>
+
+  const inFlight = new Set(['SUBMITTED', 'QUEUED', 'READY', 'RUNNING', 'PAUSED'])
   const data = {
-    labels: ['CPU use', 'Memory use', 'vCPU capacity', 'RAM capacity', 'Availability'],
-    datasets: workers.map(worker => {
-      const { id } = worker
-      const node = nodes[id]
-      const online = node?.status === 'Online'
-      return {
-        label: worker.label,
-        data: [
-          online ? Number(node.cpu_usage || 0) : 0,
-          online ? Number(node.ram_usage || 0) : 0,
-          Number(node.cpu_cores || 0) / maxCpuCores * 100,
-          Number(node.total_ram_gb || 0) / maxRamGb * 100,
-          online ? 100 : 0,
-        ],
-        borderColor: worker.color,
-        backgroundColor: worker.fill,
-        borderWidth: 2,
-        pointRadius: 2,
-      }
-    }),
+    labels: workers.map(worker => worker.label),
+    datasets: [{
+      label: 'Work in flight',
+      data: workers.map(worker => tasks.filter(task => task.assigned_node === worker.id && inFlight.has(task.status)).length),
+      backgroundColor: workers.map(worker => worker.color),
+      borderRadius: 6,
+      barThickness: 17,
+    }],
   }
   const opts = {
-    responsive: true, maintainAspectRatio: false, animation: { duration: 500 },
-    scales: { r: { grid: { color: grid }, angleLines: { color: grid }, pointLabels: { color: text, font: { size: 10 } }, ticks: { display: false }, min: 0, max: 100 } },
-    plugins: { legend: { position: 'bottom', labels: { boxWidth: 8, color: text, font: { size: 10 } } } }
+    indexAxis: 'y', responsive: true, maintainAspectRatio: false, animation: { duration: 450 },
+    scales: {
+      x: { beginAtZero: true, grid: { color: grid }, ticks: { color: text, precision: 0, stepSize: 1 }, border: { display: false } },
+      y: { grid: { display: false }, ticks: { color: text, font: { size: 10 } }, border: { display: false } },
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: { callbacks: { label: context => ` ${context.parsed.x} queued or running` } },
+    },
   }
-  return <Radar data={data} options={opts} />
+  return <Bar data={data} options={opts} role="img" aria-label="Current queued and running workloads for each active worker" />
 }
 
 // A pie chart shows the share of workloads at each lifecycle stage.
@@ -189,9 +183,11 @@ function TaskLifecycleChart({ tasks, theme }) {
     return {
       COMPLETED: tasks.filter(t => t.status === 'COMPLETED').length,
       RUNNING: tasks.filter(t => t.status === 'RUNNING').length,
+      READY: tasks.filter(t => t.status === 'READY').length,
+      PAUSED: tasks.filter(t => t.status === 'PAUSED').length,
       QUEUED: tasks.filter(t => t.status === 'QUEUED').length,
       SUBMITTED: tasks.filter(t => t.status === 'SUBMITTED').length,
-      FAILED: tasks.filter(t => t.status === 'FAILED').length,
+      FAILED: tasks.filter(t => ['FAILED', 'DISPATCH_FAILED'].includes(t.status)).length,
     }
   }, [tasks])
   if (!tasks.length) return <div className={styles.chartEmpty}>Task status distribution appears when workloads are submitted.</div>
@@ -200,12 +196,16 @@ function TaskLifecycleChart({ tasks, theme }) {
     COMPLETED: '#2563eb',
     RUNNING: '#7c3aed',
     QUEUED: '#c58a22',
+    READY: '#0891b2',
+    PAUSED: '#8b5cf6',
     SUBMITTED: '#64748b',
     FAILED: '#c2410c',
   }
   const stages = [
     ['COMPLETED', 'Completed'],
     ['RUNNING', 'Running'],
+    ['PAUSED', 'RR paused'],
+    ['READY', 'Worker ready'],
     ['QUEUED', 'Queued'],
     ['SUBMITTED', 'Submitted'],
     ['FAILED', 'Failed'],
@@ -231,14 +231,23 @@ function TaskLifecycleChart({ tasks, theme }) {
 }
 
 const CHART_CARDS = [
+  { id: 'cpu', title: 'CPU utilization', sub: 'Live worker usage · %', icon: Activity, tag: 'Last minute' },
+  { id: 'comparison', title: 'Worker comparison', sub: 'Usage, capacity and availability', icon: Server, tag: 'Fleet' },
   { id: 'activity', title: 'Workload activity', sub: 'Jobs started · last 7 days', icon: TrendingUp, tag: '7 days' },
-  { id: 'cpu', title: 'CPU utilization', sub: 'Live worker usage · %', icon: Activity, tag: 'Live' },
   { id: 'workload', title: 'Workload mix', sub: 'Tasks by processing type', icon: ChartColumn, tag: 'Distribution' },
-  { id: 'radar', title: 'Worker comparison', sub: 'Usage, provisioned capacity & availability', icon: Server, tag: 'Fleet' },
+  { id: 'workerLoad', title: 'Live work by worker', sub: 'Queued and running workloads · active nodes', icon: Server, tag: 'Live' },
   { id: 'status', title: 'Task lifecycle', sub: 'Workload count at each stage', icon: CircleDot, tag: 'Counts' },
 ]
 
 export default function AnalyticsGrid({ tasks, cpuHistory, nodes, theme, activityDay }) {
+  const activeWorkers = getWorkerSeries(nodes)
+  const activeIds = new Set(activeWorkers.map(worker => worker.id))
+  const inFlight = tasks.filter(task => activeIds.has(task.assigned_node) && ['SUBMITTED', 'QUEUED', 'READY', 'RUNNING', 'PAUSED'].includes(task.status)).length
+  const queueDepth = activeWorkers.reduce((total, worker) => total + Number(nodes[worker.id]?.queue_length || 0), 0)
+  const runtimes = tasks.filter(task => task.status === 'COMPLETED' && Number(task.execution_time) > 0).map(task => Number(task.execution_time)).sort((left, right) => left - right)
+  const medianRuntime = runtimes.length
+    ? (runtimes.length % 2 ? runtimes[(runtimes.length - 1) / 2] : (runtimes[runtimes.length / 2 - 1] + runtimes[runtimes.length / 2]) / 2).toFixed(2)
+    : '—'
   return (
     <section className={styles.section}>
       <div className={styles.sectionHeader}>
@@ -248,6 +257,14 @@ export default function AnalyticsGrid({ tasks, cpuHistory, nodes, theme, activit
             <h2 className={styles.sectionTitle}>Cluster analytics</h2>
             <p className={styles.sectionSub}>Real measurements, grouped by the attribute that matters</p>
           </div>
+        </div>
+      </div>
+      <div className={styles.liveSummary}>
+        <div className={styles.liveStats}>
+          <article><span>Online workers</span><strong>{activeWorkers.length}<small> / {Object.keys(nodes).length}</small></strong></article>
+          <article><span>Work in flight</span><strong>{inFlight}</strong></article>
+          <article><span>Queue depth</span><strong>{queueDepth}</strong></article>
+          <article><span>Median runtime</span><strong>{medianRuntime}{medianRuntime === '—' ? '' : <small>s</small>}</strong></article>
         </div>
       </div>
       <div className={styles.grid}>
@@ -261,13 +278,14 @@ export default function AnalyticsGrid({ tasks, cpuHistory, nodes, theme, activit
                   <div className={styles.chartSub}>{c.sub}</div>
                 </div>
               </div>
-              <span className={styles.chartTag}>{c.id === 'cpu' ? 'Last minute' : c.tag}</span>
+              <span className={styles.chartTag}>{c.tag}</span>
             </div>
             <div className={styles.chartBody}>
+              {c.id === 'cpu' && <CpuUtilizationChart cpuHistory={cpuHistory} nodes={nodes} theme={theme} />}
+              {c.id === 'comparison' && <WorkerComparisonChart nodes={nodes} />}
               {c.id === 'activity' && <WeeklyActivityChart tasks={tasks} theme={theme} activityDay={activityDay} />}
-              {c.id === 'cpu' && <CpuUtilizationChart cpuHistory={cpuHistory} nodes={nodes} tasks={tasks} theme={theme} />}
               {c.id === 'workload' && <WorkloadBarChart tasks={tasks} theme={theme} />}
-              {c.id === 'radar' && <CapacityRadarChart theme={theme} nodes={nodes} tasks={tasks} />}
+              {c.id === 'workerLoad' && <WorkerLoadChart theme={theme} nodes={nodes} tasks={tasks} />}
               {c.id === 'status' && <TaskLifecycleChart tasks={tasks} theme={theme} />}
             </div>
           </div>

@@ -58,7 +58,7 @@ class BackupWorkerSchedulingTests(unittest.TestCase):
 
     def test_first_fit_uses_online_backup_after_primary_workers_are_offline(self):
         selected = select_node_first_fit(
-            "image_processing",
+            "image_optimizer",
             "missing-input.png",
             worker_status("node4"),
         )
@@ -66,7 +66,7 @@ class BackupWorkerSchedulingTests(unittest.TestCase):
         self.assertEqual(selected, "node4")
 
     def test_min_min_and_max_min_can_schedule_on_backup_workers(self):
-        task = {"task_id": "backup-task", "task_type": "audio_processing", "input_file": ""}
+        task = {"task_id": "backup-task", "task_type": "pdf_brief", "input_file": ""}
         available = worker_status("node5")
 
         self.assertEqual(select_node_min_min([task], available)["backup-task"], "node5")
@@ -76,12 +76,12 @@ class BackupWorkerSchedulingTests(unittest.TestCase):
         available = worker_status()
         for node_id in ("node1", "node2", "node3", "node4", "node5"):
             available[node_id]["status"] = "Online"
-        image_task = {"task_id": "image-task", "task_type": "image_processing", "input_file": ""}
-        audio_task = {"task_id": "audio-task", "task_type": "audio_processing", "input_file": ""}
+        image_task = {"task_id": "image-task", "task_type": "image_optimizer", "input_file": ""}
+        pdf_task = {"task_id": "pdf-task", "task_type": "pdf_brief", "input_file": ""}
 
-        self.assertEqual(select_node_first_fit("image_processing", "", available), "node1")
+        self.assertEqual(select_node_first_fit("image_optimizer", "", available), "node1")
         self.assertIn(select_node_min_min([image_task], available)["image-task"], {"node1", "node2"})
-        self.assertIn(select_node_max_min([audio_task], available)["audio-task"], {"node2", "node3"})
+        self.assertIn(select_node_max_min([pdf_task], available)["pdf-task"], {"node2", "node3"})
 
     def test_scheduler_service_rejects_an_offline_fleet(self):
         with self.assertRaisesRegex(RuntimeError, "No online worker"):
@@ -95,6 +95,26 @@ class BackupWorkerSchedulingTests(unittest.TestCase):
         )
 
         self.assertEqual(selected, "node4")
+
+    def test_scheduler_uses_live_queue_count_for_positions_and_worker_choice(self):
+        resources = worker_status()
+        for node in resources.values():
+            node["status"] = "Online"
+        resources["node1"].update({"queue_length": 2, "active_jobs": 1})
+        resources["node2"].update({"queue_length": 0, "active_jobs": 0})
+
+        first_fit = SchedulerService.schedule_batch(
+            [{"task_id": "first-fit-queued", "task_type": "qr_generator", "allocation_algorithm": "first_fit"}],
+            resources,
+        )
+        self.assertEqual(first_fit["first-fit-queued"]["assigned_node"], "node1")
+        self.assertEqual(first_fit["first-fit-queued"]["queue_position"], 4)
+
+        min_min = SchedulerService.schedule_batch(
+            [{"task_id": "min-min-queued", "task_type": "qr_generator", "allocation_algorithm": "min_min"}],
+            resources,
+        )
+        self.assertNotEqual(min_min["min-min-queued"]["assigned_node"], "node1")
 
 
 if __name__ == "__main__":

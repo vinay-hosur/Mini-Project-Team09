@@ -31,11 +31,19 @@ def _unique_headers(raw_headers: list[str]) -> list[str]:
     return headers
 
 
-def run(input_file: str, task_id: str) -> str:
-    """Normalize CSV headers and cells, drop blank records, and remove duplicates."""
+def supports_round_robin(input_file: str | None) -> bool:
+    return bool(input_file)
+
+
+def iter_run(input_file: str, task_id: str):
+    """Yield after each CSV record so the worker can safely share the CPU."""
     if not input_file or not os.path.exists(input_file):
         raise FileNotFoundError("A CSV input file is required.")
 
+    output_dir = Path("storage/results")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_file = output_dir / f"{task_id}_preprocessed.csv"
+    partial_file = output_dir / f".{task_id}_preprocessed.partial"
     try:
         with open(input_file, "r", newline="", encoding="utf-8-sig") as source:
             reader = csv.reader(source)
@@ -46,41 +54,46 @@ def run(input_file: str, task_id: str) -> str:
                 raise ValueError(f"The CSV can contain up to {MAX_COLUMNS} columns.")
 
             headers = _unique_headers(raw_headers)
-            rows = []
             seen = set()
-            blank_rows_removed = 0
-            duplicate_rows_removed = 0
             rows_seen = 0
-
-            for raw_row in reader:
-                rows_seen += 1
-                if rows_seen > MAX_ROWS:
-                    raise ValueError(f"The CSV can contain up to {MAX_ROWS:,} rows.")
-                if len(raw_row) > len(headers):
-                    overflow = raw_row[len(headers):]
-                    if any(value.replace("\u00a0", " ").strip() for value in overflow):
-                        raise ValueError(f"Row {rows_seen + 1} has more cells than the header row.")
-                    raw_row = raw_row[:len(headers)]
-                values = [(raw_row[index] if index < len(raw_row) else "").replace("\u00a0", " ").strip() for index in range(len(headers))]
-                values = ["" if value.casefold() in MISSING_MARKERS else value for value in values]
-                if not any(values):
-                    blank_rows_removed += 1
-                    continue
-                signature = tuple(value.casefold() for value in values)
-                if signature in seen:
-                    duplicate_rows_removed += 1
-                    continue
-                seen.add(signature)
-                rows.append(values)
+            with partial_file.open("w", newline="", encoding="utf-8") as output:
+                writer = csv.writer(output)
+                writer.writerow(headers)
+                yield
+                for raw_row in reader:
+                    rows_seen += 1
+                    if rows_seen > MAX_ROWS:
+                        raise ValueError(f"The CSV can contain up to {MAX_ROWS:,} rows.")
+                    if len(raw_row) > len(headers):
+                        overflow = raw_row[len(headers):]
+                        if any(value.replace("\u00a0", " ").strip() for value in overflow):
+                            raise ValueError(f"Row {rows_seen + 1} has more cells than the header row.")
+                        raw_row = raw_row[:len(headers)]
+                    values = [(raw_row[index] if index < len(raw_row) else "").replace("\u00a0", " ").strip() for index in range(len(headers))]
+                    values = ["" if value.casefold() in MISSING_MARKERS else value for value in values]
+                    if any(values):
+                        signature = tuple(value.casefold() for value in values)
+                        if signature not in seen:
+                            seen.add(signature)
+                            writer.writerow(values)
+                    yield
     except UnicodeDecodeError as error:
+        partial_file.unlink(missing_ok=True)
         raise ValueError("Please upload a UTF-8 encoded CSV file.") from error
     except csv.Error as error:
+        partial_file.unlink(missing_ok=True)
         raise ValueError("The CSV file could not be parsed. Check its quoting and delimiters.") from error
-
-    os.makedirs("storage/results", exist_ok=True)
-    output_file = Path("storage/results") / f"{task_id}_preprocessed.csv"
-    with output_file.open("w", newline="", encoding="utf-8") as output:
-        writer = csv.writer(output)
-        writer.writerow(headers)
-        writer.writerows(rows)
+    except Exception:
+        partial_file.unlink(missing_ok=True)
+        raise
+    os.replace(partial_file, output_file)
     return str(output_file)
+
+
+def run(input_file: str, task_id: str) -> str:
+    runner = iter_run(input_file, task_id)
+    while True:
+        try:
+            next(runner)
+        except StopIteration as completed:
+            return completed.value

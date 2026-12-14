@@ -1,30 +1,38 @@
-import { useState, useMemo } from 'react'
-import { ArrowDownWideNarrow, ClipboardList, Download, Inbox, Lightbulb, Search, SlidersHorizontal, Trash2, TriangleAlert, X } from 'lucide-react'
+import { useState, useMemo, useEffect } from 'react'
+import { ArrowDownWideNarrow, BadgeCheck, ClipboardList, Download, Inbox, Lightbulb, Search, SlidersHorizontal, Trash2, TriangleAlert, X } from 'lucide-react'
+import { apiFetch } from '../api'
 import { getWorkerName } from './workerSeries'
 import styles from './TaskLedger.module.css'
 
 const TYPE_LABELS = {
   data_preprocessing: 'Data preprocessing',
   qr_generator: 'Link QR maker',
-  ascii_art: 'Legacy Text Workload',
   csv_json_converter: 'CSV ↔ JSON',
   image_optimizer: 'Image optimizer',
   pdf_brief: 'PDF brief',
   file_integrity: 'File integrity check',
 }
 
-const STATUSES = ['SUBMITTED', 'QUEUED', 'RUNNING', 'COMPLETED', 'FAILED']
+const STATUSES = ['SUBMITTED', 'QUEUED', 'READY', 'RUNNING', 'PAUSED', 'COMPLETED', 'FAILED', 'DISPATCH_FAILED']
 const formatAlgorithm = value => value ? value.replaceAll('_', ' ').replace(/\b\w/g, letter => letter.toUpperCase()) : '—'
 const formatNode = value => value ? getWorkerName(value) : '—'
 const formatTaskType = value => TYPE_LABELS[value] || value?.replaceAll('_', ' ') || 'Other'
+const formatResultExpiry = value => {
+  if (!value) return null
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? null : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+}
 
 function StatusPill({ status, queuePosition }) {
   const map = {
     SUBMITTED: { bg: 'rgba(148,163,184,0.12)', color: 'var(--text-secondary)', border: 'rgba(148,163,184,0.28)' },
     QUEUED:    { bg: 'rgba(245,158,11,0.10)', color: 'var(--accent-amber)', border: 'rgba(245,158,11,0.25)' },
+    READY:     { bg: 'rgba(8,145,178,0.10)', color: 'var(--accent-cyan)', border: 'rgba(8,145,178,0.25)' },
     RUNNING:   { bg: 'rgba(99,102,241,0.10)', color: 'var(--accent-indigo)', border: 'rgba(99,102,241,0.25)' },
+    PAUSED:    { bg: 'rgba(139,92,246,0.10)', color: '#8b5cf6', border: 'rgba(139,92,246,0.25)' },
     COMPLETED: { bg: 'rgba(16,185,129,0.10)', color: 'var(--accent-emerald)', border: 'rgba(16,185,129,0.25)' },
     FAILED:    { bg: 'rgba(244,63,94,0.09)', color: 'var(--accent-rose)', border: 'rgba(244,63,94,0.24)' },
+    DISPATCH_FAILED: { bg: 'rgba(244,63,94,0.09)', color: 'var(--accent-rose)', border: 'rgba(244,63,94,0.24)' },
   }
   const s = map[status] || map.SUBMITTED
   return (
@@ -34,7 +42,96 @@ function StatusPill({ status, queuePosition }) {
   )
 }
 
-export default function TaskLedger({ id, tasks, onViewTask, onDeleteTask }) {
+function TaskResultModal({ task, onClose }) {
+  const [artifact, setArtifact] = useState(null)
+  const resultUrl = `/tasks/${encodeURIComponent(task.task_id)}/artifact/output`
+  const expiryAt = Date.parse(task.output_expires_at || '')
+  const resultExpiry = formatResultExpiry(task.output_expires_at)
+  const downloadName = task.output_file?.replaceAll('\\', '/').split('/').pop() || `${task.task_id}_result`
+  const isImage = /\.(png|jpg|jpeg|webp)$/i.test(downloadName)
+  const isText = /\.(txt|json|csv)$/i.test(downloadName)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let objectUrl
+    const expiredMessage = 'This result expired after the 7-day retention period.'
+    const expiryTimer = Number.isFinite(expiryAt)
+      ? setTimeout(() => {
+          if (objectUrl) URL.revokeObjectURL(objectUrl)
+          setArtifact({ taskId: task.task_id, error: expiredMessage })
+        }, Math.max(0, expiryAt - Date.now()))
+      : null
+    if (Number.isFinite(expiryAt) && expiryAt <= Date.now()) {
+      setArtifact({ taskId: task.task_id, error: expiredMessage })
+      return () => {
+        controller.abort()
+        if (expiryTimer) clearTimeout(expiryTimer)
+      }
+    }
+    setArtifact({ taskId: task.task_id, loading: true })
+    apiFetch(resultUrl, { signal: controller.signal })
+      .then(response => {
+        if (response.status === 410) throw new Error('This result expired after the 7-day retention period.')
+        if (!response.ok) throw new Error('The result could not be loaded. Try opening it again.')
+        return response.blob()
+      })
+      .then(async blob => {
+        objectUrl = URL.createObjectURL(blob)
+        const text = isText ? await blob.text() : null
+        if (controller.signal.aborted || (Number.isFinite(expiryAt) && Date.now() >= expiryAt)) {
+          URL.revokeObjectURL(objectUrl)
+          if (!controller.signal.aborted) setArtifact({ taskId: task.task_id, error: expiredMessage })
+          return
+        }
+        setArtifact({ taskId: task.task_id, url: objectUrl, text })
+      })
+      .catch(error => {
+        if (error.name === 'AbortError') return
+        setArtifact({ taskId: task.task_id, error: error.message === expiredMessage ? expiredMessage : 'The result could not be loaded. Try opening it again.' })
+      })
+    return () => {
+      controller.abort()
+      if (expiryTimer) clearTimeout(expiryTimer)
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [task.task_id, resultUrl, isText, expiryAt])
+
+  const ready = task.result_available !== false && !(Number.isFinite(expiryAt) && expiryAt <= Date.now()) && artifact?.taskId === task.task_id && Boolean(artifact.url)
+  return (
+    <div className={styles.modalOverlay} onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}>
+      <section className={`${styles.modalCard} ${styles.resultModalCard}`} role="dialog" aria-modal="true" aria-labelledby="result-title">
+        <header className={styles.resultHeader}>
+          <div className={styles.resultTitleRow}>
+            <BadgeCheck size={21} />
+            <div><h2 id="result-title">Task result</h2><span>{task.task_id} · {formatTaskType(task.task_type)}</span></div>
+          </div>
+          <button className={styles.modalClose} type="button" onClick={onClose} aria-label="Close task result"><X size={16} /></button>
+        </header>
+        <div className={styles.resultMetadata}>
+          <span>{formatNode(task.assigned_node)}</span>
+          <span>{Number(task.execution_time || 0).toFixed(3)}s execution</span>
+          <span>{downloadName}</span>
+          {resultExpiry && <span>Available until {resultExpiry}</span>}
+        </div>
+        <div className={styles.artifactPreview}>
+          {artifact?.loading && <p className={styles.artifactMessage}>Loading saved result…</p>}
+          {artifact?.error && <p className={styles.artifactError} role="alert">{artifact.error}</p>}
+          {ready && isImage && <img src={artifact.url} alt={`Result for ${task.task_id}`} className={styles.artifactImage} />}
+          {ready && isText && <pre className={styles.artifactText}>{artifact.text || 'The output file is empty.'}</pre>}
+          {ready && !isImage && !isText && <p className={styles.artifactMessage}>This result is a downloadable file. Use the button below to open it.</p>}
+        </div>
+        <footer className={styles.resultFooter}>
+          <button className={styles.resultCloseBtn} type="button" onClick={onClose}>Close</button>
+          <a className={`${styles.resultDownloadBtn} ${!ready ? styles.resultDownloadDisabled : ''}`} href={ready ? artifact.url : undefined} download={downloadName} aria-disabled={!ready}>
+            <Download size={15} /> Download result
+          </a>
+        </footer>
+      </section>
+    </div>
+  )
+}
+
+export default function TaskLedger({ id, tasks, onViewTask, onDeleteTask, openResultTaskId, onResultClosed }) {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [typeFilter, setTypeFilter] = useState('ALL')
@@ -46,7 +143,7 @@ export default function TaskLedger({ id, tasks, onViewTask, onDeleteTask }) {
   const filtered = useMemo(() => {
     const q = search.toLowerCase().trim()
     return tasks
-      .filter(task => statusFilter === 'ALL' || (statusFilter === 'ACTIVE' ? ['RUNNING', 'QUEUED', 'SUBMITTED'].includes(task.status) : task.status === statusFilter))
+      .filter(task => statusFilter === 'ALL' || (statusFilter === 'ACTIVE' ? ['RUNNING', 'QUEUED', 'READY', 'PAUSED', 'SUBMITTED'].includes(task.status) : statusFilter === 'FAILED' ? ['FAILED', 'DISPATCH_FAILED'].includes(task.status) : task.status === statusFilter))
       .filter(task => typeFilter === 'ALL' || task.task_type === typeFilter)
       .filter(task => !q || [
         task.task_id, task.task_type, task.algorithm, task.assigned_node, task.status, task.queue_position,
@@ -115,6 +212,7 @@ export default function TaskLedger({ id, tasks, onViewTask, onDeleteTask }) {
       ['Task ID', task => task.task_id],
       ['Workload type', task => formatTaskType(task.task_type)],
       ['Algorithm', task => task.algorithm],
+      ['Worker policy', task => task.local_policy],
       ['Worker node', task => task.assigned_node],
       ['Status', task => task.status],
       ['Queue position', task => task.queue_position],
@@ -159,9 +257,9 @@ export default function TaskLedger({ id, tasks, onViewTask, onDeleteTask }) {
       <div className={styles.quickFilters} aria-label="Quick workload filters">
         {[
           { value: 'ALL', label: 'All workloads', count: tasks.length },
-          { value: 'ACTIVE', label: 'Active', count: (statusCounts.RUNNING || 0) + (statusCounts.QUEUED || 0) + (statusCounts.SUBMITTED || 0) },
+          { value: 'ACTIVE', label: 'Active', count: (statusCounts.RUNNING || 0) + (statusCounts.QUEUED || 0) + (statusCounts.READY || 0) + (statusCounts.PAUSED || 0) + (statusCounts.SUBMITTED || 0) },
           { value: 'COMPLETED', label: 'Completed', count: statusCounts.COMPLETED || 0 },
-          { value: 'FAILED', label: 'Failed', count: statusCounts.FAILED || 0 },
+          { value: 'FAILED', label: 'Failed', count: (statusCounts.FAILED || 0) + (statusCounts.DISPATCH_FAILED || 0) },
         ].map(filter => (
           <button
             key={filter.value}
@@ -190,7 +288,7 @@ export default function TaskLedger({ id, tasks, onViewTask, onDeleteTask }) {
           <SlidersHorizontal size={14} />
           <select value={statusFilter} onChange={event => setStatusFilter(event.target.value)} aria-label="Filter by status">
             <option value="ALL">All statuses</option>
-            <option value="ACTIVE">Active workloads · {(statusCounts.RUNNING || 0) + (statusCounts.QUEUED || 0) + (statusCounts.SUBMITTED || 0)}</option>
+            <option value="ACTIVE">Active workloads · {(statusCounts.RUNNING || 0) + (statusCounts.QUEUED || 0) + (statusCounts.READY || 0) + (statusCounts.PAUSED || 0) + (statusCounts.SUBMITTED || 0)}</option>
             {STATUSES.map(status => <option key={status} value={status}>{status} · {statusCounts[status] || 0}</option>)}
           </select>
         </label>
@@ -290,8 +388,10 @@ export default function TaskLedger({ id, tasks, onViewTask, onDeleteTask }) {
                     <td data-label="Execution" className={styles.numCol}>{Number(task.execution_time || 0).toFixed(3)}s</td>
                     <td data-label="Peak RAM" className={styles.numCol}>{task.peak_ram ? task.peak_ram.toFixed(1) : '0.0'} MB</td>
                     <td data-label="Actions">
-                      {task.status === 'COMPLETED' && task.output_file ? (
-                        <button className={styles.viewBtn} onClick={() => onViewTask(task)}>View output</button>
+                      {task.status === 'COMPLETED' && task.result_available !== false && task.output_file ? (
+                        <button className={styles.viewBtn} onClick={() => onViewTask(task)}>View result</button>
+                      ) : task.status === 'COMPLETED' && task.result_expired ? (
+                        <span className={styles.resultExpired} title="Task history is retained after the result expires">Result expired</span>
                       ) : task.status === 'FAILED' ? (
                         <button className={styles.failBtn} onClick={() => setErrorModal(task)}><TriangleAlert size={13} /> Details</button>
                       ) : (
@@ -334,6 +434,12 @@ export default function TaskLedger({ id, tasks, onViewTask, onDeleteTask }) {
             </div>
           </div>
         </div>
+      )}
+      {openResultTaskId && tasks.some(task => task.task_id === openResultTaskId) && (
+        <TaskResultModal
+          task={tasks.find(task => task.task_id === openResultTaskId)}
+          onClose={onResultClosed}
+        />
       )}
     </section>
   )

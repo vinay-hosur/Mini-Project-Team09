@@ -80,6 +80,66 @@
 .submitBtn { display: inline-flex; min-height: 39px; align-items: center; justify-content: center; gap: 8px; padding: 0 14px; border: 1px solid #7771ed; border-radius: 9px; color: #fff; background: var(--gradient-accent); box-shadow: var(--shadow-glow); font-size: 10px; font-weight: 760; transition: transform .16s ease, filter .16s ease; }
 .submitBtn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.07); }
 .spinner { width: 13px; height: 13px; border: 2px solid rgba(255,255,255,.38); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
+.engineControls { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 9px; animation: controls-in .3s ease both; }
+.controlField { display: flex; min-width: 0; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-card); }
+.controlField > span { color: var(--text-primary); font-size: 9px; font-weight: 750; }
+.controlField > span b { display: inline-grid; min-width: 23px; height: 19px; margin-right: 5px; place-items: center; border-radius: 6px; color: var(--accent-indigo); background: color-mix(in srgb, var(--accent-indigo) 10%, var(--bg-card)); font-size: 8px; }
+.controlField > span small { color: var(--text-muted); font-size: 8px; font-weight: 600; }
+.controlField select, .controlField input { width: 100%; min-height: 33px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; outline: none; color: var(--text-primary); background: var(--bg-secondary); font: inherit; font-size: 9px; }
+.controlField select:focus, .controlField input:focus { border-color: var(--accent-indigo); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-indigo) 11%, transparent); }
+.controlField > small { min-height: 20px; color: var(--text-muted); font-size: 8px; line-height: 1.35; }
+@keyframes controls-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .engineControls { animation: none; } }
 @media (max-width: 1100px) { .catalogGroups { grid-template-columns: repeat(2, minmax(0, 1fr)); } .catalogGroup:last-child { grid-column: 1 / -1; } .catalogGroup:last-child .taskGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 690px) { .workbench { gap: 18px; padding: 16px; border-radius: 16px; } .header { align-items: flex-start; } .batchCounter { min-width: 83px; padding: 7px; } .queueInfo { grid-template-columns: 1fr; gap: 10px; padding: 11px; } .queueInfo > i { width: 100%; height: 1px; } .queueInfo > div { padding-left: 10px; } .queuePulse { margin-left: -10px; } .catalogGroups { grid-template-columns: 1fr; } .catalogGroup:last-child { grid-column: auto; } .catalogGroup:last-child .taskGrid { grid-template-columns: 1fr; } .sectionTitleRow { align-items: flex-start; flex-direction: column; gap: 5px; } .catalogHint { text-align: left; } .batchForm { padding: 12px; } .submitRow { align-items: stretch; flex-direction: column; } .submitBtn { width: 100%; } }
 @media (max-width: 450px) { .title { font-size: 20px; } .sub { font-size: 11px; } .batchCounter { gap: 5px; } .counterIcon { width: 27px; height: 27px; } .batchCounter strong { font-size: 13px; } .batchCounter small { font-size: 6px; } .groupCopy small { white-space: normal; } }
+
+/* Keep workload controls and descriptions on the dashboard's readable type scale. */
+.eyebrow, .sectionEyebrow { font-size: 10px; }
+.title { font-size: clamp(23px, 2vw, 27px); }
+.sub { font-size: 14px; }
+.batchCounter small { font-size: 9px; }
+.queueInfo strong { font-size: 13px; }
+.queueInfo small { font-size: 11px; }
+.sectionTitleRow h3 { font-size: 17px; }
+.catalogHint { font-size: 11px; }
+.groupHeading span { font-size: 10px; }
+.groupHeading small { font-size: 10px; }
+.tileCopy strong { font-size: 13px; }
+.tileCopy small { font-size: 11px; }
+.tileCopy i { font-size: 10px; }
+.queueCount { font-size: 11px; }
+.groupNumber { font-size: 10px; }
+.groupCopy > span { font-size: 9px; }
+.groupCopy strong { font-size: 13px; }
+.groupCopy small { font-size: 11px; }
+.dropZone strong { font-size: 12px; }
+.dropZone small { font-size: 11px; }
+.browseButton { font-size: 11px; }
+.fileMeta strong { font-size: 11px; }
+.fileMeta small { font-size: 10px; }
+.urlField input { font-size: 13px; }
+.urlField > span { font-size: 10px; }
+.emptyBatch strong { font-size: 13px; }
+.emptyBatch small { font-size: 11px; }
+.errorMsg, .successMsg { font-size: 12px; }
+.privacyStatus strong { font-size: 11px; }
+.privacyStatus small { font-size: 10px; }
+.submitBtn { font-size: 12px; }
+.engineControls { grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 11px; }
+.autoRule, .controlField { display: flex; min-width: 0; flex-direction: column; gap: 7px; padding: 12px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-card); }
+.autoRule > span, .controlField > span { color: var(--text-primary); font-size: 12px; font-weight: 750; }
+.autoRule > span b, .controlField > span b { display: inline-grid; min-width: 24px; height: 20px; margin-right: 6px; place-items: center; border-radius: 6px; color: var(--accent-indigo); background: color-mix(in srgb, var(--accent-indigo) 10%, var(--bg-card)); font-size: 10px; }
+.autoRule > strong { color: var(--text-primary); font-size: 14px; font-weight: 740; }
+.autoRule > small, .controlField > small { min-height: 33px; color: var(--text-muted); font-size: 11px; line-height: 1.45; }
+.controlField > span small { color: var(--text-muted); font-size: 10px; font-weight: 600; }
+.controlField select, .controlField input { min-height: 38px; padding: 0 10px; font-size: 13px; }
+@media (max-width: 450px) {
+  .title { font-size: 21px; }
+  .sub { font-size: 13px; }
+  .batchCounter small { font-size: 8px; }
+}
+.taskGrid { grid-auto-rows: minmax(94px, 1fr); }
+.taskTile { height: 100%; min-height: 94px; }
+.tileCopy small { min-height: 2.8em; }
+.tileCopy i { min-height: 1.4em; }

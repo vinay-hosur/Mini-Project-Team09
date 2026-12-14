@@ -4,6 +4,7 @@ import Navbar from './Navbar'
 import ClusterOrbit from './ClusterOrbit'
 import KpiBar from './KpiBar'
 import NodeFleet from './NodeFleet'
+import WorkerSchedulingPanel from './WorkerSchedulingPanel'
 import TaskDispatcher from './TaskDispatcher'
 import WorkflowStudio from './WorkflowStudio'
 import TaskLedger from './TaskLedger'
@@ -18,9 +19,10 @@ const AnalyticsGrid = lazy(() => import('./AnalyticsGrid'))
 
 const SECTIONS = [
   { id: 'overview', label: 'Overview', title: 'Cluster command center', description: 'A live view of your compute mesh, workload flow, and cluster health.', icon: LayoutDashboard },
-  { id: 'workloads', label: 'Workloads', title: 'Workload operations', description: 'Submit workloads and follow live execution and output.', icon: Workflow },
+  { id: 'workloads', label: 'Workloads', title: 'Workload operations', description: 'Submit tasks and follow them from validation through worker execution to results.', icon: Workflow },
   { id: 'history', label: 'History', title: 'Workload history', description: 'Search, filter, and inspect every recorded workload.', icon: History },
   { id: 'fleet', label: 'Fleet', title: 'Worker fleet', description: 'Monitor worker health and current resource utilization.', icon: Server },
+  { id: 'scheduling', label: 'Scheduling', title: 'Worker scheduling', description: 'Follow workloads into worker queues and review placement, timing, and outcomes.', icon: Clock3 },
   { id: 'analytics', label: 'Analytics', title: 'Cluster analytics', description: 'Explore workload mix, execution status, and worker performance.', icon: ChartNoAxesCombined },
 ]
 
@@ -31,7 +33,6 @@ const WORKLOAD_LABELS = {
   image_optimizer: 'Image optimizer',
   pdf_brief: 'PDF brief',
   file_integrity: 'File integrity check',
-  ascii_art: 'Legacy Text Workload',
 }
 
 export default function Dashboard({ user, onLogout, theme, toggleTheme }) {
@@ -39,6 +40,7 @@ export default function Dashboard({ user, onLogout, theme, toggleTheme }) {
   const [nodes, setNodes] = useState({})
   const [tasks, setTasks] = useState([])
   const [activeTask, setActiveTask] = useState(null)
+  const [historyResultTaskId, setHistoryResultTaskId] = useState(null)
   const [cpuHistory, setCpuHistory] = useState({ labels: [] })
   const [lastUpdated, setLastUpdated] = useState(null)
   const [telemetryState, setTelemetryState] = useState('connecting')
@@ -151,6 +153,11 @@ export default function Dashboard({ user, onLogout, theme, toggleTheme }) {
   }
 
   const handleViewTask = task => {
+    if (task.status === 'COMPLETED' && task.output_file) {
+      setHistoryResultTaskId(task.task_id)
+      navigateSection('history')
+      return
+    }
     setActiveTask(task)
     navigateSection('workloads')
   }
@@ -276,7 +283,7 @@ export default function Dashboard({ user, onLogout, theme, toggleTheme }) {
                 <KpiBar tasks={tasks} nodes={nodes} />
               </section>
 
-              <OverviewCharts cpuHistory={cpuHistory} nodes={nodes} tasks={tasks} theme={theme} onOpenAnalytics={() => navigateSection('analytics')} />
+              <OverviewCharts cpuHistory={cpuHistory} nodes={nodes} theme={theme} onOpenAnalytics={() => navigateSection('analytics')} />
 
               <div className={styles.overviewGrid}>
                 <section className={styles.panel}>
@@ -344,23 +351,25 @@ export default function Dashboard({ user, onLogout, theme, toggleTheme }) {
           {activeSection === 'workloads' && (
             <div className={styles.workspaceGrid}>
               <TaskDispatcher onTaskSubmitted={handleTaskSubmitted} />
-              <WorkflowStudio activeTask={activeTask} onClear={() => setActiveTask(null)} />
+              <WorkflowStudio activeTask={activeTask} onOpenHistory={() => navigateSection('history')} />
             </div>
           )}
 
-          {activeSection === 'history' && <TaskLedger id="workload-history" tasks={tasks} onViewTask={handleViewTask} onDeleteTask={handleDeleteTask} />}
+          {activeSection === 'history' && <TaskLedger id="workload-history" tasks={tasks} onViewTask={handleViewTask} onDeleteTask={handleDeleteTask} openResultTaskId={historyResultTaskId} onResultClosed={() => setHistoryResultTaskId(null)} />}
 
           {activeSection === 'fleet' && (
             <>
               <div className={styles.fleetSummary}>
                 <div><span>Workers online</span><strong>{onlineNodes} <small>/ {totalNodes}</small></strong></div>
-                <div><span>Active workloads</span><strong>{tasks.filter(task => ['RUNNING', 'QUEUED', 'SUBMITTED'].includes(task.status)).length}</strong></div>
+                <div><span>Active workloads</span><strong>{tasks.filter(task => ['RUNNING', 'QUEUED', 'READY', 'PAUSED', 'SUBMITTED'].includes(task.status)).length}</strong></div>
                 <div><span>Provisioned vCPU</span><strong>{Object.values(nodes).filter(node => node.status === 'Online').reduce((total, node) => total + Number(node.cpu_cores || 0), 0)}</strong></div>
                 <div><span>Provisioned memory</span><strong>{Object.values(nodes).filter(node => node.status === 'Online').reduce((total, node) => total + Number(node.total_ram_gb || 0), 0)} <small>GB</small></strong></div>
               </div>
-              <NodeFleet nodes={nodes} tasks={tasks} cpuHistory={cpuHistory} />
+              <NodeFleet nodes={nodes} cpuHistory={cpuHistory} />
             </>
           )}
+
+          {activeSection === 'scheduling' && <WorkerSchedulingPanel nodes={nodes} tasks={tasks} />}
 
           {activeSection === 'analytics' && (
             <Suspense fallback={<div className={styles.analyticsLoading}>Loading cluster analytics…</div>}>

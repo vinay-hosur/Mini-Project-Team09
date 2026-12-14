@@ -1,2 +1,3 @@
-.chart { display: block; width: 100%; height: 100%; }
+.chartStack { display: flex; width: 100%; height: 100%; min-height: 0; flex-direction: column; }
+.chart { display: block; width: 100%; min-height: 0; flex: 1; }
 .empty { display: grid; height: 100%; min-height: 160px; place-items: center; padding: 18px; color: var(--text-muted); font-size: 12px; text-align: center; }

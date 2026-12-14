@@ -1,0 +1,6 @@
+.visual { display: flex; width: 100%; height: 100%; min-height: 0; flex-direction: column; }
+.chart { display: block; width: 100%; height: 100%; min-height: 0; flex: 1; overflow: visible; }
+.radarGrid { fill: none; stroke: var(--border); stroke-width: 1; }
+.radarAxis { stroke: var(--border); stroke-width: 1; }
+.radarLabel { fill: var(--text-muted); font-family: var(--font-sans); font-size: 9px; }
+.empty { display: grid; height: 100%; min-height: 160px; place-items: center; padding: 18px; color: var(--text-muted); font-size: 12px; text-align: center; }

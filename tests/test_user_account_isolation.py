@@ -35,21 +35,21 @@ class UserAccountIsolationTests(unittest.TestCase):
         self.db.add_all([
             TaskModel(
                 task_id="alice-task",
-                task_type="text_analyzer",
+                task_type="data_preprocessing",
                 algorithm="first_fit",
                 status="COMPLETED",
                 user_id=str(self.alice.id),
             ),
             TaskModel(
                 task_id="bob-task",
-                task_type="text_analyzer",
+                task_type="data_preprocessing",
                 algorithm="first_fit",
                 status="COMPLETED",
                 user_id=str(self.bob.id),
             ),
             TaskModel(
                 task_id="legacy-task",
-                task_type="text_analyzer",
+                task_type="data_preprocessing",
                 algorithm="first_fit",
                 status="COMPLETED",
             ),
@@ -194,8 +194,13 @@ class UserAccountIsolationTests(unittest.TestCase):
             patch.object(
                 main.resource_manager,
                 "get_cluster_resources",
-                return_value={"node1": {"status": "Online"}},
+                return_value={"node1": {
+                    "status": "Online", "role": "Primary", "cpu_cores": 2.0,
+                    "cpu_usage": 10.0, "available_ram_mb": 2048,
+                }},
             ),
+            patch.object(main, "record_cluster_snapshot", lambda _resources: None),
+            patch.object(main.ExecutionService, "configure_worker"),
             patch.object(main.resource_manager, "nodes", {"node1": "http://node1"}),
             patch.object(
                 main.SchedulerService,
@@ -205,12 +210,17 @@ class UserAccountIsolationTests(unittest.TestCase):
         ):
             response = asyncio.run(
                 main.submit_task(
-                    BackgroundTasks(),
-                    "qr_generator",
-                    None,
-                    "https://example.test/workspace",
-                    self.db,
-                    self.alice,
+                    background_tasks=BackgroundTasks(),
+                    task_type="qr_generator",
+                    file=None,
+                    qr_content="https://example.test/workspace",
+                    allocation_algorithm="auto",
+                    local_policy="FCFS",
+                    time_quantum=2.0,
+                    required_cpu_cores=0.5,
+                    required_ram_mb=256,
+                    db=self.db,
+                    current_user=self.alice,
                 )
             )
 

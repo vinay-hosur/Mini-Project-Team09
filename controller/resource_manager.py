@@ -1,8 +1,9 @@
 import logging
 import os
+import json
+import socket
 from concurrent.futures import ThreadPoolExecutor
-
-import requests
+from urllib.parse import urlparse
 
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,13 @@ class ResourceManager:
             "node4": os.getenv("NODE4_URL", "http://localhost:8004"),
             "node5": os.getenv("NODE5_URL", "http://localhost:8005")
         }
+        self.tcp_nodes = {
+            "node1": os.getenv("NODE1_TCP_URL", "tcp://localhost:9001"),
+            "node2": os.getenv("NODE2_TCP_URL", "tcp://localhost:9002"),
+            "node3": os.getenv("NODE3_TCP_URL", "tcp://localhost:9003"),
+            "node4": os.getenv("NODE4_TCP_URL", "tcp://localhost:9004"),
+            "node5": os.getenv("NODE5_TCP_URL", "tcp://localhost:9005"),
+        }
         self._health_executor = ThreadPoolExecutor(
             max_workers=len(self.nodes),
             thread_name_prefix="worker-health"
@@ -34,7 +42,7 @@ class ResourceManager:
         """
         Polls all workers; reachable backups stay scheduling-offline until failover.
         """
-        node_results = self._health_executor.map(self._get_node_resources, self.nodes.items())
+        node_results = self._health_executor.map(self._get_node_resources, self.tcp_nodes.items())
         resources = dict(node_results)
         primary_failure = any(
             specs.get("role", "Primary") == "Primary"
@@ -54,26 +62,35 @@ class ResourceManager:
 
     @staticmethod
     def _get_node_resources(node_entry: tuple[str, str]) -> tuple[str, dict]:
-        node_id, url = node_entry
+        node_id, endpoint = node_entry
         specs = NODE_SPECS[node_id]
 
         try:
-            response = requests.get(f"{url}/health", timeout=0.8)
-            response.raise_for_status()
-            data = response.json()
+            parsed = urlparse(endpoint)
+            if parsed.scheme != "tcp" or not parsed.hostname or not parsed.port:
+                raise ValueError(f"Invalid TCP endpoint: {endpoint}")
+            with socket.create_connection((parsed.hostname, parsed.port), timeout=0.8) as connection:
+                connection.settimeout(0.8)
+                connection.sendall(b'{"type":"HEALTH"}\n')
+                data = json.loads(connection.makefile("rb").readline(1024 * 1024 + 1))
+            if data.get("type") != "HEALTH":
+                raise ValueError("Worker returned an invalid health message")
             return node_id, {
                 "status": "Online",
                 "health_status": "Online",
                 "cpu_usage": data["cpu_usage"],
                 "ram_usage": data["ram_usage"],
                 "available_ram_mb": data["available_ram_mb"],
+                "queue_length": int(data.get("queue_length", 0)),
+                "active_jobs": int(data.get("active_jobs", 0)),
+                "scheduling_policy": data.get("scheduling_policy", "FCFS"),
                 "supported_tasks": data.get("supported_tasks", []),
                 "cpu_cores": specs["cpu_cores"],
                 "total_ram_gb": specs["total_ram_gb"],
                 "role": specs.get("role", "Primary")
             }
-        except (requests.RequestException, ValueError, KeyError) as error:
-            logger.warning("Worker %s health check failed at %s: %s", node_id, url, error)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            logger.warning("Worker %s TCP health check failed at %s: %s", node_id, endpoint, error)
             return node_id, {
                 "status": "Offline",
                 "health_status": "Offline",

@@ -9,11 +9,9 @@ from pathlib import Path
 from PIL import Image
 from pypdf import PdfWriter
 
-from tasks.csv_deduplicator.processor import run as deduplicate_csv
 from tasks.data_preprocessing.processor import run as preprocess_csv
 from tasks.file_integrity.processor import run as check_integrity
 from tasks.image_optimizer.processor import run as optimize_image
-from tasks.image_palette.processor import run as extract_palette
 from tasks.pdf_brief.processor import run as summarize_pdf
 from tasks.qr_generator.processor import run as generate_qr
 
@@ -33,48 +31,6 @@ class ReplacementWorkloadTests(unittest.TestCase):
             self.assertEqual(rows, [["full_name", "years_old", "years_old_2"], ["Ada Lovelace", "36", "36"]])
         finally:
             os.unlink(source.name)
-            if output_file:
-                Path(output_file).unlink(missing_ok=True)
-
-    def test_csv_deduplicator_preserves_first_occurrences(self):
-        with tempfile.NamedTemporaryFile(mode="w", newline="", encoding="utf-8", suffix=".csv", delete=False) as source:
-            writer = csv.writer(source)
-            writer.writerow(["name", "score"])
-            writer.writerow(["Ada", "10"])
-            writer.writerow(["Lin", "12"])
-            writer.writerow(["Ada", "10"])
-            input_file = source.name
-
-        output_file = None
-        try:
-            output_file = deduplicate_csv(input_file, "deduplicator-test")
-            with open(output_file, newline="", encoding="utf-8") as result:
-                rows = list(csv.reader(result))
-            self.assertEqual(rows, [["name", "score"], ["Ada", "10"], ["Lin", "12"]])
-        finally:
-            os.unlink(input_file)
-            if output_file:
-                Path(output_file).unlink(missing_ok=True)
-
-    def test_image_palette_reports_dimensions_and_color_shares(self):
-        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as source:
-            input_file = source.name
-        output_file = None
-        try:
-            image = Image.new("RGB", (20, 10), "#ff0000")
-            for x in range(5):
-                for y in range(10):
-                    image.putpixel((x, y), (0, 0, 255))
-            image.save(input_file)
-
-            output_file = extract_palette(input_file, "palette-test")
-            with open(output_file, encoding="utf-8") as result:
-                report = json.load(result)
-            self.assertEqual(report["image_size"], {"width": 20, "height": 10})
-            self.assertEqual(report["palette"][0]["hex"], "#FF0000")
-            self.assertEqual(report["palette"][0]["share_percent"], 75.0)
-        finally:
-            os.unlink(input_file)
             if output_file:
                 Path(output_file).unlink(missing_ok=True)
 

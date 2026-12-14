@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback } from 'react'
 import AuthPage from './components/AuthPage'
 import Dashboard from './components/Dashboard'
 import { apiFetch } from './api'
-import './index.css'
 
 export default function App() {
   const [user, setUser] = useState(() => {

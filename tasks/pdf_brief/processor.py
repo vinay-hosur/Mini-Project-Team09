@@ -14,8 +14,12 @@ COMMON_WORDS = {
 }
 
 
-def run(input_file: str, task_id: str) -> str:
-    """Extract a compact plain-text summary and key terms from a PDF."""
+def supports_round_robin(input_file: str | None) -> bool:
+    return bool(input_file)
+
+
+def iter_run(input_file: str, task_id: str):
+    """Extract one page at a time so Round Robin can yield between pages."""
     if not input_file or not os.path.exists(input_file):
         raise FileNotFoundError("A PDF input file is required.")
     try:
@@ -25,7 +29,11 @@ def run(input_file: str, task_id: str) -> str:
             raise ValueError("This PDF is password protected. Remove the password and try again.")
         if len(reader.pages) > 500:
             raise ValueError("The PDF is over the 500-page processing limit.")
-        text = "\n".join(page.extract_text() or "" for page in reader.pages)
+        pages = []
+        for page in reader.pages:
+            pages.append(page.extract_text() or "")
+            yield
+        text = "\n".join(pages)
         metadata = reader.metadata
     except ValueError:
         raise
@@ -46,3 +54,12 @@ def run(input_file: str, task_id: str) -> str:
     output_file = Path("storage/results") / f"{task_id}_brief.txt"
     output_file.write_text(report, encoding="utf-8")
     return str(output_file)
+
+
+def run(input_file: str, task_id: str) -> str:
+    runner = iter_run(input_file, task_id)
+    while True:
+        try:
+            next(runner)
+        except StopIteration as completed:
+            return completed.value

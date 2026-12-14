@@ -54,7 +54,7 @@ export default function ClusterOrbit({ nodes, tasks = [], variant = 'dashboard',
     : onlineCount > 0 ? 'Fleet checking in' : 'Fleet connecting'
   const activeNodeId = hoveredId || selectedId
   const activeWorker = workers.find(worker => worker.id === activeNodeId)
-  const activeJobs = activeWorker ? tasks.filter(task => task.assigned_node === activeWorker.id && ['QUEUED', 'SUBMITTED', 'RUNNING'].includes(task.status)).length : 0
+  const activeJobs = activeWorker ? tasks.filter(task => task.assigned_node === activeWorker.id && ['QUEUED', 'READY', 'PAUSED', 'SUBMITTED', 'RUNNING'].includes(task.status)).length : 0
 
   useEffect(() => {
     const canvas = canvasRef.current

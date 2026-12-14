@@ -17,6 +17,11 @@ services:
       - NODE3_URL=http://node3:8003
       - NODE4_URL=http://node4:8004
       - NODE5_URL=http://node5:8005
+      - NODE1_TCP_URL=tcp://node1:9001
+      - NODE2_TCP_URL=tcp://node2:9002
+      - NODE3_TCP_URL=tcp://node3:9003
+      - NODE4_TCP_URL=tcp://node4:9004
+      - NODE5_TCP_URL=tcp://node5:9005
     depends_on:
       - node1
       - node2
@@ -33,6 +38,11 @@ services:
     container_name: cloud_node1
     ports:
       - "8001:8001"
+      - "127.0.0.1:9001:9001"
+    environment:
+      - WORKER_TCP_PORT=9001
+      - WORKER_CPU_CORES=2
+      - WORKER_RAM_MB=4096
     deploy:
       resources:
         limits:
@@ -50,6 +60,11 @@ services:
     container_name: cloud_node2
     ports:
       - "8002:8002"
+      - "127.0.0.1:9002:9002"
+    environment:
+      - WORKER_TCP_PORT=9002
+      - WORKER_CPU_CORES=4
+      - WORKER_RAM_MB=8192
     deploy:
       resources:
         limits:
@@ -67,6 +82,11 @@ services:
     container_name: cloud_node3
     ports:
       - "8003:8003"
+      - "127.0.0.1:9003:9003"
+    environment:
+      - WORKER_TCP_PORT=9003
+      - WORKER_CPU_CORES=8
+      - WORKER_RAM_MB=16384
     deploy:
       resources:
         limits:
@@ -85,6 +105,11 @@ services:
     command: ["uvicorn", "nodes.node3.worker:app", "--host", "0.0.0.0", "--port", "8004"]
     ports:
       - "8004:8004"
+      - "127.0.0.1:9004:9004"
+    environment:
+      - WORKER_TCP_PORT=9004
+      - WORKER_CPU_CORES=2
+      - WORKER_RAM_MB=4096
     deploy:
       resources:
         limits:
@@ -103,6 +128,11 @@ services:
     command: ["uvicorn", "nodes.node3.worker:app", "--host", "0.0.0.0", "--port", "8005"]
     ports:
       - "8005:8005"
+      - "127.0.0.1:9005:9005"
+    environment:
+      - WORKER_TCP_PORT=9005
+      - WORKER_CPU_CORES=2
+      - WORKER_RAM_MB=4096
     deploy:
       resources:
         limits:

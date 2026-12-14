@@ -3,6 +3,7 @@ import csv
 import hashlib
 import json
 import tempfile
+import threading
 import unittest
 from collections import defaultdict
 from io import BytesIO
@@ -19,6 +20,7 @@ from controller import execution_service, main
 from controller.task_manager import TaskManager
 from models.task import Base, UserModel
 from nodes.worker_runtime import SUPPORTED_TASK_TYPES, TaskExecutionRequest, execute_task
+from nodes.tcp_server import WorkerTCPHandler, WorkerTCPServer
 
 
 class WorkloadApiDispatchTests(unittest.TestCase):
@@ -39,6 +41,11 @@ class WorkloadApiDispatchTests(unittest.TestCase):
         self.db.commit()
         self.db.refresh(self.user)
 
+        self.tcp_server = WorkerTCPServer(("127.0.0.1", 0), WorkerTCPHandler)
+        self.tcp_thread = threading.Thread(target=self.tcp_server.serve_forever, daemon=True)
+        self.tcp_thread.start()
+        tcp_endpoint = f"tcp://127.0.0.1:{self.tcp_server.server_address[1]}"
+
         worker_resources = {
             f"node{index}": {
                 "status": "Online", "cpu_usage": 10.0, "ram_usage": 15.0,
@@ -47,10 +54,12 @@ class WorkloadApiDispatchTests(unittest.TestCase):
             }
             for index in range(1, 6)
         }
-        worker_urls = {f"node{index}": "http://127.0.0.1:1" for index in range(1, 6)}
+        worker_urls = {f"node{index}": tcp_endpoint for index in range(1, 6)}
         self.patches = [
             patch.object(main.resource_manager, "get_cluster_resources", return_value=worker_resources),
-            patch.object(main.resource_manager, "nodes", worker_urls),
+            patch.object(main.resource_manager, "tcp_nodes", worker_urls),
+            patch.object(main, "record_cluster_snapshot", lambda _resources: None),
+            patch.object(execution_service, "record_resource_feedback", lambda _node_id, _metrics: None),
             patch.object(execution_service, "SessionLocal", self.session_factory),
         ]
         for item in self.patches:
@@ -59,6 +68,9 @@ class WorkloadApiDispatchTests(unittest.TestCase):
     def tearDown(self):
         for item in reversed(self.patches):
             item.stop()
+        self.tcp_server.shutdown()
+        self.tcp_server.server_close()
+        self.tcp_thread.join(timeout=2)
         self.db.close()
         self.engine.dispose()
         self.temp_db.cleanup()
@@ -67,7 +79,17 @@ class WorkloadApiDispatchTests(unittest.TestCase):
         uploaded = UploadFile(filename=filename, file=BytesIO(payload)) if filename else None
         background = BackgroundTasks()
         response = asyncio.run(main.submit_task(
-            background, task_type, uploaded, qr_content or "", self.db, self.user,
+            background_tasks=background,
+            task_type=task_type,
+            file=uploaded,
+            qr_content=qr_content or "",
+            allocation_algorithm="auto",
+            local_policy="FCFS",
+            time_quantum=2.0,
+            required_cpu_cores=0.5,
+            required_ram_mb=256,
+            db=self.db,
+            current_user=self.user,
         ))
         self.assertEqual(response["status"], "QUEUED")
         asyncio.run(background())
