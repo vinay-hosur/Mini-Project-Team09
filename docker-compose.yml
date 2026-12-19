@@ -3,7 +3,6 @@ services:
     build:
       context: .
       dockerfile: controller/Dockerfile
-    container_name: cloud_controller
     ports:
       - "8000:8000"
     volumes:
@@ -35,7 +34,6 @@ services:
     build:
       context: .
       dockerfile: nodes/node1/Dockerfile
-    container_name: cloud_node1
     ports:
       - "8001:8001"
       - "127.0.0.1:9001:9001"
@@ -57,7 +55,6 @@ services:
     build:
       context: .
       dockerfile: nodes/node2/Dockerfile
-    container_name: cloud_node2
     ports:
       - "8002:8002"
       - "127.0.0.1:9002:9002"
@@ -79,7 +76,6 @@ services:
     build:
       context: .
       dockerfile: nodes/node3/Dockerfile
-    container_name: cloud_node3
     ports:
       - "8003:8003"
       - "127.0.0.1:9003:9003"
@@ -101,7 +97,6 @@ services:
     build:
       context: .
       dockerfile: nodes/node3/Dockerfile
-    container_name: cloud_node4
     command: ["uvicorn", "nodes.node3.worker:app", "--host", "0.0.0.0", "--port", "8004"]
     ports:
       - "8004:8004"
@@ -124,7 +119,6 @@ services:
     build:
       context: .
       dockerfile: nodes/node3/Dockerfile
-    container_name: cloud_node5
     command: ["uvicorn", "nodes.node3.worker:app", "--host", "0.0.0.0", "--port", "8005"]
     ports:
       - "8005:8005"

@@ -111,7 +111,9 @@ Round Robin is accepted only for CSV preprocessing, CSV-to-JSON conversion, PDF 
 
 ### Method 1: Using Docker Compose
 
-Make sure Docker Desktop is running, then execute:
+On Windows, install Docker Desktop and complete its first-time setup. Then double-click `Start-App.cmd` in the project folder. It starts Docker Desktop if needed, builds the web interface, starts the controller and five workers, and opens the app at `http://localhost:8000`. The containers keep running after the launcher closes. Run `docker compose down` from the project folder to stop them.
+
+To start the stack manually, run:
 
 ```bash
 docker compose up --build
