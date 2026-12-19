@@ -2,9 +2,10 @@ import os
 import re
 from collections import Counter
 from io import BytesIO
-from pathlib import Path
 
 from pypdf import PdfReader
+
+from tasks.storage import RESULTS_DIR
 
 
 COMMON_WORDS = {
@@ -50,8 +51,8 @@ def iter_run(input_file: str, task_id: str):
         f"Selectable text: {'yes' if text.strip() else 'no — this may be a scanned PDF'}\n\n"
         f"{text[:200_000]}"
     )
-    os.makedirs("storage/results", exist_ok=True)
-    output_file = Path("storage/results") / f"{task_id}_brief.txt"
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    output_file = RESULTS_DIR / f"{task_id}_brief.txt"
     output_file.write_text(report, encoding="utf-8")
     return str(output_file)
 

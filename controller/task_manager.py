@@ -1,9 +1,8 @@
 from sqlalchemy.orm import Session
 from models.task import TaskModel, TaskExecutionModel, TaskLogModel, AllocationModel
+from tasks.storage import RESULTS_DIR, UPLOADS_DIR, resolve_artifact
 import datetime
 import logging
-import os
-from pathlib import Path
 from typing import Optional, Dict, Any, List
 
 logger = logging.getLogger(__name__)
@@ -148,15 +147,8 @@ class TaskManager:
         if not path:
             return None
 
-        storage_root = Path("storage").resolve()
-        artifact_path = Path(path).resolve()
-        allowed_roots = (storage_root / "uploads", storage_root / "results")
-        try:
-            allowed = any(os.path.commonpath((str(root), str(artifact_path))) == str(root) for root in allowed_roots)
-        except ValueError:
-            allowed = False
-
-        if not allowed:
+        artifact_path = resolve_artifact(path, UPLOADS_DIR, RESULTS_DIR)
+        if artifact_path is None:
             warning = f"Refusing to remove artifact outside task storage: {path}"
             logger.warning(warning)
             return warning

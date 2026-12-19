@@ -1,6 +1,7 @@
 import os
 from io import BytesIO
-from pathlib import Path
+
+from tasks.storage import RESULTS_DIR
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
@@ -17,8 +18,8 @@ def run(input_file: str, task_id: str) -> str:
                 image = image.convert("RGBA")
             else:
                 image = image.convert("RGB")
-            os.makedirs("storage/results", exist_ok=True)
-            output_file = Path("storage/results") / f"{task_id}_optimized.webp"
+            RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+            output_file = RESULTS_DIR / f"{task_id}_optimized.webp"
             image.save(output_file, format="WEBP", quality=82, method=5)
     except (UnidentifiedImageError, OSError) as error:
         raise ValueError("That file could not be opened as a supported image.") from error

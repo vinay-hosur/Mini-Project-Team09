@@ -2,11 +2,13 @@ import qrcode
 from PIL import Image
 import os
 
+from tasks.storage import RESULTS_DIR
+
 def run(input_file: str, task_id: str) -> str:
     """
     Generates a high-quality QR code image automatically sizing version to avoid overflow errors.
     """
-    os.makedirs("storage/results", exist_ok=True)
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     
     data = f"CloudCluster://workload/{task_id}"
     if input_file and os.path.exists(input_file):
@@ -29,7 +31,7 @@ def run(input_file: str, task_id: str) -> str:
     qr.make(fit=True)
 
     img = qr.make_image(fill_color="#0f172a", back_color="#ffffff").convert('RGB')
-    output_filename = f"storage/results/{task_id}_qrcode.png"
+    output_filename = f"{RESULTS_DIR.as_posix()}/{task_id}_qrcode.png"
     img.save(output_filename, format="PNG")
 
     return output_filename

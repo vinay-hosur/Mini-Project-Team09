@@ -5,6 +5,8 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
+from tasks.storage import RESULTS_DIR
+
 
 def supports_round_robin(input_file: str | None) -> bool:
     return bool(input_file)
@@ -34,7 +36,7 @@ def iter_run(input_file: str, task_id: str):
         "how_to_use": "Compare the SHA-256 value with the publisher's checksum to verify this file.",
     }
 
-    output_dir = Path("storage/results")
+    output_dir = RESULTS_DIR
     output_dir.mkdir(parents=True, exist_ok=True)
     output_file = output_dir / f"{task_id}_integrity.json"
     output_file.write_text(json.dumps(report, indent=2), encoding="utf-8")

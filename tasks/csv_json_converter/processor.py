@@ -2,6 +2,8 @@ import csv
 import json
 import os
 
+from tasks.storage import RESULTS_DIR
+
 from tasks.csv_input import detect_delimiter
 
 
@@ -42,9 +44,9 @@ def iter_run(input_file: str, task_id: str):
         raise ValueError("Round Robin CSV conversion needs a .csv input with record checkpoints.")
     if not os.path.exists(input_file):
         raise FileNotFoundError("A CSV input file is required.")
-    os.makedirs("storage/results", exist_ok=True)
-    output_file = f"storage/results/{task_id}_converted.json"
-    partial_file = f"storage/results/.{task_id}_converted.partial"
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    output_file = f"{RESULTS_DIR.as_posix()}/{task_id}_converted.json"
+    partial_file = f"{RESULTS_DIR.as_posix()}/.{task_id}_converted.partial"
     try:
         with open(input_file, newline="", encoding="utf-8-sig") as source:
             reader = csv.DictReader(source, delimiter=detect_delimiter(source))
@@ -77,9 +79,9 @@ def run(input_file: str, task_id: str) -> str:
     if extension not in {".csv", ".json"}:
         raise ValueError("The converter accepts only .csv or .json input files.")
 
-    os.makedirs("storage/results", exist_ok=True)
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     output_extension = ".json" if extension == ".csv" else ".csv"
-    output_file = f"storage/results/{task_id}_converted{output_extension}"
+    output_file = f"{RESULTS_DIR.as_posix()}/{task_id}_converted{output_extension}"
     if extension == ".csv":
         runner = iter_run(input_file, task_id)
         while True:

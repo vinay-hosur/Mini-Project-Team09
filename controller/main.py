@@ -31,15 +31,23 @@ from controller.database import engine, get_db, SessionLocal
 from controller.database_migrations import initialize_database
 from models.task import (
     TaskModel, UserModel, VirtualNodeModel,
-    AllocationModel, ScheduleLogModel, ResourceMetricModel, TaskExecutionModel,
+    AllocationModel, ScheduleLogModel, ResourceMetricModel,
     TaskLogModel,
 )
 from controller.resource_manager import ResourceManager, NODE_SPECS
-from controller.task_manager import TaskManager, RESULT_RETENTION
+from controller.task_manager import TaskManager
 from controller.scheduler_service import SchedulerService
 from controller.scheduling_policy import DEFAULT_TIME_QUANTUM_SECONDS, select_local_policy
 from controller.execution_service import ExecutionService, WorkerRejected, DispatchFailure
 from controller.telemetry import record_cluster_snapshot
+from controller.task_routes import (
+    delete_task as delete_task,
+    get_task_artifact as get_task_artifact,
+    get_task_details as get_task_details,
+    list_tasks as list_tasks,
+    router as task_router,
+)
+from tasks.storage import UPLOADS_DIR, ensure_storage_directories
 
 initialize_database(engine)
 
@@ -99,9 +107,7 @@ app.add_middleware(
 )
 
 # Ensure storage directories exist
-os.makedirs("storage/uploads", exist_ok=True)
-os.makedirs("storage/results", exist_ok=True)
-os.makedirs("storage/processing", exist_ok=True)
+ensure_storage_directories()
 
 # Mount static assets if build directory exists
 react_dist = os.path.join(os.path.dirname(__file__), "..", "frontend", "dist")
@@ -328,8 +334,8 @@ async def submit_task(
         content = normalize_qr_url(qr_content)
 
         task_id = f"T-{uuid.uuid4().hex[:6].upper()}"
-        os.makedirs("storage/uploads", exist_ok=True)
-        input_file_path = f"storage/uploads/{task_id}_link.txt"
+        UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+        input_file_path = f"{UPLOADS_DIR.as_posix()}/{task_id}_link.txt"
         with open(input_file_path, "w", encoding="utf-8") as link_file:
             link_file.write(content)
     elif file and file.filename:
@@ -343,7 +349,7 @@ async def submit_task(
         
         task_id = f"T-{uuid.uuid4().hex[:6].upper()}"
         safe_filename = safe_upload_name(file.filename, ext)
-        input_file_path = f"storage/uploads/{task_id}_{safe_filename}"
+        input_file_path = f"{UPLOADS_DIR.as_posix()}/{task_id}_{safe_filename}"
         with open(input_file_path, "wb") as buffer:
             contents = await file.read(MAX_UPLOAD_BYTES + 1)
             if len(contents) > MAX_UPLOAD_BYTES:
@@ -569,16 +575,16 @@ async def submit_batch(
     if sorted(referenced_files) != list(range(len(files))):
         raise HTTPException(status_code=400, detail="Each selected file must belong to exactly one workload")
 
-    os.makedirs("storage/uploads", exist_ok=True)
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     try:
         for job in normalized_jobs:
             if job["task_type"] == "qr_generator":
-                job["input_path"] = f"storage/uploads/{job['task_id']}_link.txt"
+                job["input_path"] = f"{UPLOADS_DIR.as_posix()}/{job['task_id']}_link.txt"
                 Path(job["input_path"]).write_text(job["qr_content"], encoding="utf-8")
             if job.get("upload"):
                 extension = Path(job["upload"].filename or "").suffix.lower()
                 name = safe_upload_name(job["upload"].filename, extension)
-                job["input_path"] = f"storage/uploads/{job['task_id']}_{name}"
+                job["input_path"] = f"{UPLOADS_DIR.as_posix()}/{job['task_id']}_{name}"
                 Path(job["input_path"]).write_bytes(job["content"])
     except OSError as error:
         for job in normalized_jobs:
@@ -720,62 +726,6 @@ async def submit_batch(
         "tasks": [record.to_dict() for record in records],
     }
 
-@app.get("/tasks")
-@app.get("/api/tasks")
-def list_tasks(db: Session = Depends(get_db), current_user: UserModel = Depends(get_current_user)):
-    """Retrieves the authenticated user's tasks and execution metrics."""
-    tasks = TaskManager.get_all_tasks(db, user_id=current_user.id)
-    executions = db.query(TaskExecutionModel).filter(
-        TaskExecutionModel.task_id.in_([task.task_id for task in tasks])
-    ).order_by(TaskExecutionModel.id.asc()).all() if tasks else []
-    latest = {execution.task_id: execution for execution in executions}
-    result = []
-    for task in tasks:
-        data = task.to_dict()
-        execution = latest.get(task.task_id)
-        if execution:
-            try:
-                data["gantt_intervals"] = json.loads(execution.gantt_intervals or "[]")
-            except json.JSONDecodeError:
-                data["gantt_intervals"] = []
-            data["execution_attempts"] = sum(item.task_id == task.task_id for item in executions)
-        result.append(data)
-    return result
-
-@app.get("/tasks/{task_id}")
-@app.get("/api/tasks/{task_id}")
-def get_task_details(
-    task_id: str,
-    db: Session = Depends(get_db),
-    current_user: UserModel = Depends(get_current_user),
-):
-    """Retrieves a task belonging to the authenticated user."""
-    task = TaskManager.get_task(db, task_id, user_id=current_user.id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-    data = task.to_dict()
-    execution = db.query(TaskExecutionModel).filter(
-        TaskExecutionModel.task_id == task_id,
-    ).order_by(TaskExecutionModel.id.desc()).first()
-    if execution:
-        data["execution"] = {
-            "status": execution.status,
-            "started_at": execution.started_at.isoformat() if execution.started_at else None,
-            "finished_at": execution.finished_at.isoformat() if execution.finished_at else None,
-            "duration": execution.duration,
-            "error_message": execution.error_message,
-        }
-        try:
-            data["gantt_intervals"] = json.loads(execution.gantt_intervals or "[]")
-        except json.JSONDecodeError:
-            data["gantt_intervals"] = []
-    data["state_history"] = [
-        {"status": item.status, "message": item.message, "created_at": item.created_at.isoformat()}
-        for item in db.query(TaskLogModel).filter(TaskLogModel.task_id == task_id).order_by(TaskLogModel.id.asc()).all()
-    ]
-    return data
-
-
 @app.get("/api/reports")
 def task_reports(db: Session = Depends(get_db), current_user: UserModel = Depends(get_current_user)):
     """Summarize owner-scoped executions and recent worker resource history."""
@@ -817,68 +767,4 @@ def task_reports(db: Session = Depends(get_db), current_user: UserModel = Depend
     }
 
 
-@app.delete("/tasks/{task_id}")
-@app.delete("/api/tasks/{task_id}")
-def delete_task(
-    task_id: str,
-    db: Session = Depends(get_db),
-    current_user: UserModel = Depends(get_current_user),
-):
-    """Deletes the authenticated user's workload and its stored artifacts."""
-    task = TaskManager.delete_task(db, task_id, user_id=current_user.id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
-
-    in_flight = task["status"] in {"SUBMITTED", "QUEUED", "READY", "RUNNING", "PAUSED"}
-    cleanup_warnings = []
-    if not in_flight:
-        for path in (task.get("input_file"), task.get("output_file")):
-            warning = TaskManager.cleanup_artifact(path)
-            if warning:
-                cleanup_warnings.append(warning)
-
-    return {
-        "deleted": True,
-        "cleanup_deferred": in_flight,
-        "cleanup_warnings": cleanup_warnings,
-    }
-
-
-@app.get("/tasks/{task_id}/artifact/{artifact_type}")
-@app.get("/api/tasks/{task_id}/artifact/{artifact_type}")
-def get_task_artifact(
-    task_id: str,
-    artifact_type: str,
-    db: Session = Depends(get_db),
-    current_user: UserModel = Depends(get_current_user),
-):
-    if artifact_type not in {"input", "output"}:
-        raise HTTPException(status_code=404, detail="Artifact not found")
-
-    task = TaskManager.get_task(db, task_id, user_id=current_user.id)
-    if not task:
-        raise HTTPException(status_code=404, detail="Artifact not found")
-
-    if artifact_type == "output" and task.status == "COMPLETED":
-        if task.output_expires_at is None:
-            finished_at = task.completion_time or task.submission_time or datetime.datetime.utcnow()
-            task.output_expires_at = finished_at + RESULT_RETENTION
-            db.commit()
-        if task.output_expires_at <= datetime.datetime.utcnow():
-            TaskManager.cleanup_expired_results(db)
-            raise HTTPException(status_code=410, detail="This result expired after the 7-day retention period.")
-
-    artifact_path = getattr(task, f"{artifact_type}_file")
-    if not artifact_path:
-        raise HTTPException(status_code=404, detail="Artifact not found")
-
-    allowed_root = os.path.realpath(os.path.join("storage", "uploads" if artifact_type == "input" else "results"))
-    resolved_path = os.path.realpath(artifact_path)
-    try:
-        within_storage = os.path.commonpath((allowed_root, resolved_path)) == allowed_root
-    except ValueError:
-        within_storage = False
-    if not within_storage or not os.path.isfile(resolved_path):
-        raise HTTPException(status_code=404, detail="Artifact not found")
-
-    return FileResponse(resolved_path, filename=os.path.basename(resolved_path))
+app.include_router(task_router)

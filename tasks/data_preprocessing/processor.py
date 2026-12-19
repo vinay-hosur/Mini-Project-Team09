@@ -2,7 +2,8 @@ import csv
 import os
 import re
 import unicodedata
-from pathlib import Path
+
+from tasks.storage import RESULTS_DIR
 
 from tasks.csv_input import detect_delimiter
 
@@ -42,7 +43,7 @@ def iter_run(input_file: str, task_id: str):
     if not input_file or not os.path.exists(input_file):
         raise FileNotFoundError("A CSV input file is required.")
 
-    output_dir = Path("storage/results")
+    output_dir = RESULTS_DIR
     output_dir.mkdir(parents=True, exist_ok=True)
     output_file = output_dir / f"{task_id}_preprocessed.csv"
     partial_file = output_dir / f".{task_id}_preprocessed.partial"
