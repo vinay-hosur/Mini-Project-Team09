@@ -130,6 +130,8 @@ docker compose up --build
 
 ### Method 2: Running Locally Without Docker
 
+Install Python 3.12 and Node.js 22 before starting the services below.
+
 1. **Install Backend Dependencies**:
    ```bash
    pip install -r requirements.txt

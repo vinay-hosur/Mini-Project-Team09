@@ -24,7 +24,11 @@ storage/results/*
 storage/processing/*
 !storage/processing/.gitkeep
 *.db
+*.db-*
+*.sqlite
+*.sqlite-*
 *.sqlite3
+*.sqlite3-*
 
 # OS / IDE
 .DS_Store
