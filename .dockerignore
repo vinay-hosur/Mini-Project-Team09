@@ -5,7 +5,6 @@ venv/
 node_modules/
 frontend/node_modules/
 storage/**
-cloudcluster-studio/
 .pytest_cache/
 __pycache__/
 **/__pycache__/

@@ -43,6 +43,5 @@
 .authOrbit .liveCount i { width: 5px; height: 5px; }
 .authOrbit .sceneWrap { height: 154px; }
 .authOrbit .nodeTooltip { width: 165px; }
-@media (max-width: 720px) { .sceneWrap { height: 185px; } .authOrbit .sceneWrap { height: 145px; } }
-@media (max-width: 520px) { .orbitCard { padding: 10px 10px 7px; border-radius: 14px; } .sceneWrap { height: 155px; } .authOrbit { margin-top: 14px; padding: 10px 9px 7px; } .authOrbit .sceneWrap { height: 120px; } .liveCount { font-size: 7px; } }
+@media (max-width: 520px) { .orbitCard { padding: 10px 10px 7px; border-radius: 14px; } .authOrbit { margin-top: 14px; padding: 10px 9px 7px; } .liveCount { font-size: 7px; } }
 @media (max-width: 720px) { .sceneWrap { height: 205px; } .authOrbit .sceneWrap { height: 195px; } }

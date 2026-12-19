@@ -8,7 +8,7 @@ Use this order to present the code. It follows the system's E4 → E2 → E3 →
 
 The single-task and batch routes validate workload type, input extension and size, and CPU/RAM requirements. They save each upload, derive the E2 algorithm and E1 queue policy from the workload, ask E2 for an allocation, and write the task, allocation, schedule, and initial task-log rows. The browser cannot choose First Fit, Min-Min, Max-Min, FCFS, SJF, or RR.
 
-The React entry point is [`frontend/src/components/TaskDispatcher.jsx`](../frontend/src/components/TaskDispatcher.jsx). It sends the selected workload inputs. E4 applies the default request of 0.5 CPU cores and 256 MB RAM, and the Scheduling view explains the automatic rules.
+The React entry point is [`frontend/src/components/TaskDispatcher.jsx`](../frontend/src/components/TaskDispatcher.jsx). It checks selected files and batch limits before sending a multipart manifest and uploads. E4 validates the request again, applies the default request of 0.5 CPU cores and 256 MB RAM, and passes the accepted work to E2. The Scheduling view explains the automatic rules.
 
 ## 2. E2 selects an eligible worker
 
@@ -24,11 +24,13 @@ The algorithm implementations live in [`schedulers/first_fit.py`](../schedulers/
 - E2 selects First Fit for QR/data-preprocessing workloads and other non-PDF inputs below 0.2 MB, Max-Min for PDFs or inputs over 2 MB, and Min-Min for the remaining workloads.
 - The Min-Min/Max-Min estimator uses task type, input size, worker capacity, utilization, queue pressure, and current ready time to compare completion times. E2 also excludes a worker whose active queue uses a different E1 policy.
 
+For example, if Min-Min assigns a 0.5-core, 256 MB task to a worker with 1 free core and 512 MB available, later allocations in the same batch see 0.5 free cores and 256 MB on that worker. The reservation prevents the plan from allocating the same capacity twice. Min-Min favors shorter estimated completion times and provides no starvation guarantee across batches.
+
 ## 3. E3 dispatches over TCP
 
 **Start at:** [`controller/execution_service.py`](../controller/execution_service.py) and [`nodes/tcp_server.py`](../nodes/tcp_server.py)
 
-E3 opens a TCP connection to the selected worker. It configures the worker policy, sends an `EXECUTE` message, and waits for a matching `ACK`. It retries at most three times before ACK. Once acknowledged, it routes queue/running/paused/completed/failed events, resource samples, timing, and the output path to E4. A rejected job or unavailable worker is reported as failure; the controller does not execute the job locally.
+E3 opens a TCP connection to the selected worker. It configures the worker policy, sends an `EXECUTE` message, and waits for a matching `ACK`. The connection timeout is one second and the configuration and ACK reads each use a five-second timeout. Before ACK, a transport failure allows up to three total attempts with delays of 0.2 and 0.4 seconds between them. Once acknowledged, the controller uses a 30-second idle-read timeout and routes status, resource samples, timing, and the output path to E4. A failure after ACK is reported without resubmitting the task.
 
 Each batch groups tasks by worker and waits for each assigned queue position to be acknowledged before dispatching the next item to that same worker. Different workers continue in parallel.
 
@@ -53,6 +55,12 @@ The **Scheduling** view has a separate card for every worker, with per-worker qu
 The main lifecycle is `SUBMITTED → QUEUED → READY → RUNNING ↔ PAUSED → COMPLETED / FAILED`. E4 also records `DISPATCH_FAILED` when E3 cannot obtain an ACK. SQLite contains the documented `USERS`, `TASKS`, `VIRTUAL_NODES`, `ALLOCATIONS`, `TASK_EXECUTIONS`, `SCHEDULE_LOGS`, `TASK_LOGS`, and `RESOURCE_METRICS` tables, plus the authentication-session table used for logout revocation.
 
 Task execution rows store actual start/end, active duration, output/error, CPU/RAM samples, and Gantt intervals. E1 sends resource feedback through E3; E2 consumes current health/capacity/queue information on its next allocation. E4 stores the same resource snapshots and serves owner-scoped history, reports, and artifacts.
+
+[`TaskResultModal`](../frontend/src/components/TaskLedger.jsx) requests the authenticated output endpoint for the selected task. It previews supported images and text, enables download once the artifact is ready, and handles expired and unavailable results.
+
+The cluster visualization in [`ClusterOrbit.jsx`](../frontend/src/components/ClusterOrbit.jsx) places each worker at a different height on a unit sphere. At height `y`, its horizontal radius is `sqrt(1 - y²)`. Consecutive workers advance by the golden angle around the vertical axis, spreading the points before the canvas rotates and projects them.
+
+The integration tests in [`tests/test_workload_api_dispatch.py`](../tests/test_workload_api_dispatch.py) exercise workload submission and worker dispatch. [`tests/test_tcp_dispatch.py`](../tests/test_tcp_dispatch.py) covers transport behavior, and [`tests/test_user_account_isolation.py`](../tests/test_user_account_isolation.py) checks that accounts cannot retrieve each other's artifacts.
 
 ## 6. Demonstrate the live workflow
 
