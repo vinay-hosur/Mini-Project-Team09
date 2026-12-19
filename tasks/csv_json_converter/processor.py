@@ -2,6 +2,8 @@ import csv
 import json
 import os
 
+from tasks.csv_input import detect_delimiter
+
 
 def _json_cell(value):
     if isinstance(value, (dict, list)):
@@ -9,22 +11,6 @@ def _json_cell(value):
     if value is None:
         return ""
     return value
-
-
-def _convert_csv(input_file: str, output_file: str) -> None:
-    with open(input_file, newline="", encoding="utf-8-sig") as source:
-        reader = csv.DictReader(source)
-        if not reader.fieldnames:
-            raise ValueError("The CSV file must include a header row.")
-        with open(output_file, "w", encoding="utf-8") as output:
-            output.write("[")
-            first = True
-            for row in reader:
-                if not first:
-                    output.write(",")
-                json.dump(dict(row), output, ensure_ascii=False)
-                first = False
-            output.write("]")
 
 
 def _convert_json(input_file: str, output_file: str) -> None:
@@ -61,7 +47,7 @@ def iter_run(input_file: str, task_id: str):
     partial_file = f"storage/results/.{task_id}_converted.partial"
     try:
         with open(input_file, newline="", encoding="utf-8-sig") as source:
-            reader = csv.DictReader(source)
+            reader = csv.DictReader(source, delimiter=detect_delimiter(source))
             if not reader.fieldnames:
                 raise ValueError("The CSV file must include a header row.")
             with open(partial_file, "w", encoding="utf-8") as output:

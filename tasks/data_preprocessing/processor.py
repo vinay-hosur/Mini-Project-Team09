@@ -4,6 +4,8 @@ import re
 import unicodedata
 from pathlib import Path
 
+from tasks.csv_input import detect_delimiter
+
 
 MAX_ROWS = 250_000
 MAX_COLUMNS = 200
@@ -46,7 +48,7 @@ def iter_run(input_file: str, task_id: str):
     partial_file = output_dir / f".{task_id}_preprocessed.partial"
     try:
         with open(input_file, "r", newline="", encoding="utf-8-sig") as source:
-            reader = csv.reader(source)
+            reader = csv.reader(source, delimiter=detect_delimiter(source))
             raw_headers = next(reader, None)
             if not raw_headers or not any(value.strip() for value in raw_headers):
                 raise ValueError("The CSV needs a header row with at least one column.")
