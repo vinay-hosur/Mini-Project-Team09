@@ -121,7 +121,7 @@ export default function AuthPage({ onLogin }) {
               <div className={styles.field}>
                 <label htmlFor="auth-email">Email address</label>
                 <div className={styles.inputShell}>
-                  <input id="auth-email" type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="you@company.com" autoComplete="email" maxLength={128} required />
+                  <input id="auth-email" type="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="name@example.com" autoComplete="email" maxLength={128} required />
                   <span aria-hidden="true">@</span>
                 </div>
               </div>
