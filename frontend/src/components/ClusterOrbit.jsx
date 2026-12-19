@@ -2,27 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import styles from './ClusterOrbit.module.css'
 import { getWorkerName } from './workerSeries'
+import { spherePoint, projectOrbitPoint } from './orbitGeometry'
 
 const FALLBACK_WORKERS = Array.from({ length: 5 }, (_, index) => [
   `node${index + 1}`,
   { status: 'Connecting', cpu_usage: 0, ram_usage: 0 },
 ])
 const NODE_COLORS = ['#64d5bd', '#7db4ff', '#36c49b', '#f5a16b', '#e87594']
-
-function spherePoint(index, count) {
-  const vertical = 1 - 2 * ((index + 0.5) / Math.max(count, 1))
-  const radius = Math.sqrt(Math.max(0, 1 - vertical * vertical))
-  const angle = Math.PI * (3 - Math.sqrt(5)) * index
-  return [Math.cos(angle) * radius, vertical, Math.sin(angle) * radius]
-}
-
-function rotatePoint([x, y, z], rotationX, rotationY) {
-  const cosY = Math.cos(rotationY)
-  const sinY = Math.sin(rotationY)
-  const turnedX = x * cosY + z * sinY
-  const turnedZ = -x * sinY + z * cosY
-  return [turnedX, y * Math.cos(rotationX) - turnedZ * Math.sin(rotationX), y * Math.sin(rotationX) + turnedZ * Math.cos(rotationX)]
-}
 
 function metric(value) {
   const number = Number(value)
@@ -90,17 +76,13 @@ export default function ClusterOrbit({ nodes, tasks = [], variant = 'dashboard',
       // Keep the selected node stationary while its resource popover is open.
       if (!dragRef.current && !reduceMotion && !activeNodeId) rotationRef.current.y += 0.0018
       const rotation = rotationRef.current
-      const workerPoints = workers.map((worker, index) => {
-        const rotated = rotatePoint(spherePoint(index, workers.length), rotation.x, rotation.y)
-        const perspective = (radius * zoomRef.current) / (1.9 - rotated[2] * 0.2)
-        return {
-          worker,
-          index,
-          x: centerX + rotated[0] * perspective,
-          y: centerY + rotated[1] * perspective,
-          depth: rotated[2],
-        }
-      })
+      const workerPoints = workers.map((worker, index) => ({
+        worker,
+        index,
+        ...projectOrbitPoint(
+          spherePoint(index, workers.length), rotation, radius, zoomRef.current, centerX, centerY,
+        ),
+      }))
       projectedRef.current = workerPoints
 
       const halo = context.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius * 1.3)
@@ -119,10 +101,7 @@ export default function ClusterOrbit({ nodes, tasks = [], variant = 'dashboard',
         for (let segment = 0; segment <= 96; segment += 1) {
           const angle = segment / 96 * Math.PI * 2
           const point = ring === 0 ? [Math.cos(angle), 0, Math.sin(angle)] : [Math.cos(angle), Math.sin(angle), 0]
-          const rotated = rotatePoint(point, rotation.x, rotation.y)
-          const perspective = (radius * zoomRef.current) / (1.9 - rotated[2] * 0.2)
-          const x = centerX + rotated[0] * perspective
-          const y = centerY + rotated[1] * perspective
+          const { x, y } = projectOrbitPoint(point, rotation, radius, zoomRef.current, centerX, centerY)
           if (segment === 0) context.moveTo(x, y)
           else context.lineTo(x, y)
         }
