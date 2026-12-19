@@ -6,7 +6,6 @@ import {
 } from 'chart.js'
 import { Bar, Line, Pie } from 'react-chartjs-2'
 import { getWorkerSeries } from './workerSeries'
-import { countTaskLifecycle, countWorkerLoad, countWorkloadCategories, getWeeklyActivity } from './analyticsData'
 import styles from './AnalyticsGrid.module.css'
 
 ChartJS.register(
@@ -23,9 +22,47 @@ function getChartColors(theme) {
   }
 }
 
+const WORKLOAD_CATEGORIES = {
+  data_preprocessing: 'Data preprocessing',
+  qr_generator: 'Link QR maker',
+  csv_json_converter: 'CSV ↔ JSON',
+  image_optimizer: 'Image optimizer',
+  pdf_brief: 'PDF brief',
+  file_integrity: 'File integrity check',
+}
+
+function parseTaskDate(value) {
+  if (!value) return null
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`
+  const date = new Date(normalized)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
 export function WeeklyActivityChart({ tasks, theme, activityDay }) {
   const { grid, text } = getChartColors(theme)
-  const { labels, counts, total } = useMemo(() => getWeeklyActivity(tasks, activityDay), [tasks, activityDay])
+  const days = useMemo(() => {
+    if (!activityDay) return []
+    const today = new Date(activityDay)
+    today.setHours(0, 0, 0, 0)
+    return Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(today)
+      date.setDate(today.getDate() - 6 + index)
+      return date
+    })
+  }, [activityDay])
+  const counts = useMemo(() => {
+    const buckets = days.map(() => 0)
+    const keys = new Map(days.map((date, index) => [date.toDateString(), index]))
+    tasks.forEach(task => {
+      const submitted = parseTaskDate(task.submission_time)
+      if (!submitted) return
+      const index = keys.get(new Date(submitted.getFullYear(), submitted.getMonth(), submitted.getDate()).toDateString())
+      if (index !== undefined) buckets[index] += 1
+    })
+    return buckets
+  }, [days, tasks])
+  const total = counts.reduce((sum, count) => sum + count, 0)
+  const labels = days.map(date => new Intl.DateTimeFormat(undefined, { weekday: 'short' }).format(date))
   const data = {
     labels,
     datasets: [{
@@ -57,7 +94,7 @@ export function WeeklyActivityChart({ tasks, theme, activityDay }) {
       tooltip: { callbacks: { label: context => ` ${context.parsed.y} ${context.parsed.y === 1 ? 'workload' : 'workloads'}` } },
     },
   }
-  return <div className={styles.activityChartBody}><div className={styles.activitySummary}><strong>{total}</strong><span>workloads started</span><small><i /> LIVE</small></div>{labels.length ? <Line data={data} options={options} /> : <div className={styles.chartEmpty}>Waiting for the first cluster heartbeat.</div>}</div>
+  return <div className={styles.activityChartBody}><div className={styles.activitySummary}><strong>{total}</strong><span>workloads started</span><small><i /> LIVE</small></div>{days.length ? <Line data={data} options={options} /> : <div className={styles.chartEmpty}>Waiting for the first cluster heartbeat.</div>}</div>
 }
 
 export function WorkloadBarChart({ tasks, theme }) {
@@ -72,7 +109,14 @@ export function WorkloadBarChart({ tasks, theme }) {
     ['rgba(15,118,110,0.7)', '#0f766e'],
     ['rgba(99,102,241,0.7)', '#6366f1'],
   ]
-  const counts = useMemo(() => countWorkloadCategories(tasks), [tasks])
+  const counts = useMemo(() => {
+    const c = {}
+    tasks.forEach(task => {
+      const category = WORKLOAD_CATEGORIES[task.task_type]
+      if (category) c[category] = (c[category] || 0) + 1
+    })
+    return c
+  }, [tasks])
   if (!tasks.length) return <div className={styles.chartEmpty}>Workload categories will appear after your first submission.</div>
 
   const data = {
@@ -101,14 +145,14 @@ export function WorkloadBarChart({ tasks, theme }) {
 export function WorkerLoadChart({ theme, nodes, tasks }) {
   const { grid, text } = getChartColors(theme)
   const workers = getWorkerSeries(nodes)
-  const inFlight = useMemo(() => countWorkerLoad(tasks), [tasks])
   if (!workers.length) return <div className={styles.chartEmpty}>Live worker details appear when a node is online.</div>
 
+  const inFlight = new Set(['SUBMITTED', 'QUEUED', 'READY', 'RUNNING', 'PAUSED'])
   const data = {
     labels: workers.map(worker => worker.label),
     datasets: [{
       label: 'Work in flight',
-      data: workers.map(worker => inFlight.get(worker.id) ?? 0),
+      data: workers.map(worker => tasks.filter(task => task.assigned_node === worker.id && inFlight.has(task.status)).length),
       backgroundColor: workers.map(worker => worker.color),
       borderRadius: 6,
       barThickness: 17,
@@ -131,7 +175,17 @@ export function WorkerLoadChart({ theme, nodes, tasks }) {
 // A pie chart shows the share of workloads at each lifecycle stage.
 export function TaskLifecycleChart({ tasks, theme }) {
   const { surface, text } = getChartColors(theme)
-  const counts = useMemo(() => countTaskLifecycle(tasks), [tasks])
+  const counts = useMemo(() => {
+    return {
+      COMPLETED: tasks.filter(t => t.status === 'COMPLETED').length,
+      RUNNING: tasks.filter(t => t.status === 'RUNNING').length,
+      READY: tasks.filter(t => t.status === 'READY').length,
+      PAUSED: tasks.filter(t => t.status === 'PAUSED').length,
+      QUEUED: tasks.filter(t => t.status === 'QUEUED').length,
+      SUBMITTED: tasks.filter(t => t.status === 'SUBMITTED').length,
+      FAILED: tasks.filter(t => ['FAILED', 'DISPATCH_FAILED'].includes(t.status)).length,
+    }
+  }, [tasks])
   if (!tasks.length) return <div className={styles.chartEmpty}>Task status distribution appears when workloads are submitted.</div>
 
   const statusColors = {
