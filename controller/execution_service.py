@@ -163,15 +163,26 @@ class ExecutionService:
                          estimated_execution_time: float = 0.0, queue_position: int | None = None,
                          _previous_ack=None, _next_ack=None):
         """Send task, wait for worker ACK, then route status, metrics, and result to E4."""
-        db = SessionLocal()
         output_file = None
+
+        def fail(status, error):
+            with SessionLocal() as db:
+                TaskManager.update_status(db, task_id, status, {
+                    "completion_time": datetime.datetime.utcnow(),
+                    "error_message": str(error),
+                })
+
         try:
             if _previous_ack is not None:
                 _previous_ack.wait(timeout=MAX_ATTEMPTS * (ACK_TIMEOUT + 1))
-            task = TaskManager.get_task(db, task_id)
-            if not task:
-                return
-            TaskManager.begin_execution(db, task_id)
+            # Release the connection before waiting on the worker or opening a telemetry session.
+            with SessionLocal() as db:
+                task = TaskManager.get_task(db, task_id)
+                if not task:
+                    return
+                assigned_node = task.assigned_node
+                TaskManager.begin_execution(db, task_id)
+
             payload = {
                 "task_id": task_id,
                 "task_type": task_type,
@@ -182,84 +193,88 @@ class ExecutionService:
                 "queue_position": queue_position,
             }
 
-            def on_ack(frame):
-                TaskManager.update_status(db, task_id, "READY")
+            def on_ack(_frame):
+                with SessionLocal() as db:
+                    TaskManager.update_status(db, task_id, "READY")
                 if _next_ack is not None:
                     _next_ack.set()
 
             def on_event(frame):
+                nonlocal output_file
                 if frame.get("type") == "RESOURCE":
-                    node_id = task.assigned_node
-                    if node_id:
-                        record_resource_feedback(node_id, frame)
+                    if assigned_node:
+                        record_resource_feedback(assigned_node, frame)
                     return
+
                 state = frame.get("status")
                 now = datetime.datetime.utcnow()
-                if state == "RUNNING":
-                    TaskManager.update_status(db, task_id, "RUNNING", {
-                        "start_time": task.start_time or _parse_time(frame.get("started_at"), now),
-                    })
-                elif state == "PAUSED":
-                    TaskManager.update_status(db, task_id, "PAUSED", {
-                        "gantt_intervals": json.dumps(frame.get("gantt_intervals", [])),
-                    })
-                elif state == "FAILED":
-                    TaskManager.update_status(db, task_id, "FAILED", {
-                        "completion_time": now,
-                        "error_message": frame.get("error_message", "The worker could not execute this task"),
-                    })
-                elif state == "COMPLETED":
-                    result = frame.get("result") or {}
-                    output_file = result.get("output_file")
-                    completed_at = _parse_time(result.get("completed_at"), now)
-                    current = TaskManager.get_task(db, task_id)
-                    submitted_at = current.submission_time if current else None
-                    turnaround = max(0.0, (completed_at - submitted_at).total_seconds()) if submitted_at else 0.0
-                    execution_time = float(result.get("execution_time", 0.0))
-                    waiting = max(0.0, turnaround - execution_time)
-                    TaskManager.update_status(db, task_id, "COMPLETED", {
-                        "output_file": output_file,
-                        "completion_time": completed_at,
-                        "waiting_time": round(waiting, 3),
-                        "turnaround_time": round(turnaround, 3),
-                        "execution_time": execution_time,
-                        "avg_cpu": float(result.get("avg_cpu", 0.0)),
-                        "peak_cpu": float(result.get("peak_cpu", 0.0)),
-                        "avg_ram": float(result.get("avg_ram", 0.0)),
-                        "peak_ram": float(result.get("peak_ram", 0.0)),
-                        "gantt_intervals": json.dumps(result.get("gantt_intervals", [])),
-                    })
+                with SessionLocal() as db:
+                    if state == "RUNNING":
+                        task = TaskManager.get_task(db, task_id)
+                        if task is not None:
+                            TaskManager.update_status(db, task_id, "RUNNING", {
+                                "start_time": task.start_time or _parse_time(frame.get("started_at"), now),
+                            })
+                    elif state == "PAUSED":
+                        TaskManager.update_status(db, task_id, "PAUSED", {
+                            "gantt_intervals": json.dumps(frame.get("gantt_intervals", [])),
+                        })
+                    elif state == "FAILED":
+                        TaskManager.update_status(db, task_id, "FAILED", {
+                            "completion_time": now,
+                            "error_message": frame.get("error_message", "The worker could not execute this task"),
+                        })
+                    elif state == "COMPLETED":
+                        result = frame.get("result") or {}
+                        output_file = result.get("output_file")
+                        task = TaskManager.get_task(db, task_id)
+                        if task is None or task.status == "COMPLETED":
+                            return
+                        completed_at = _parse_time(result.get("completed_at"), now)
+                        submitted_at = task.submission_time
+                        turnaround = max(0.0, (completed_at - submitted_at).total_seconds()) if submitted_at else 0.0
+                        execution_time = float(result.get("execution_time", 0.0))
+                        waiting = max(0.0, turnaround - execution_time)
+                        TaskManager.update_status(db, task_id, "COMPLETED", {
+                            "output_file": output_file,
+                            "completion_time": completed_at,
+                            "waiting_time": round(waiting, 3),
+                            "turnaround_time": round(turnaround, 3),
+                            "execution_time": execution_time,
+                            "avg_cpu": float(result.get("avg_cpu", 0.0)),
+                            "peak_cpu": float(result.get("peak_cpu", 0.0)),
+                            "avg_ram": float(result.get("avg_ram", 0.0)),
+                            "peak_ram": float(result.get("peak_ram", 0.0)),
+                            "gantt_intervals": json.dumps(result.get("gantt_intervals", [])),
+                        })
 
             try:
                 result = _dispatch_tcp(node_url, payload, on_ack, on_event)
-                output_file = result.get("output_file") if isinstance(result, dict) else None
-                if result and result.get("status") == "COMPLETED":
-                    if TaskManager.get_task(db, task_id).status != "COMPLETED":
+                if isinstance(result, dict):
+                    output_file = result.get("output_file") or output_file
+                    if result.get("status") == "COMPLETED":
                         on_event({"type": "EVENT", "status": "COMPLETED", "result": result})
             except WorkerRejected as error:
-                TaskManager.update_status(db, task_id, "FAILED", {
-                    "completion_time": datetime.datetime.utcnow(),
-                    "error_message": str(error),
-                })
+                fail("FAILED", error)
             except DispatchFailure as error:
-                state = "DISPATCH_FAILED" if "acknowledgement" in str(error).lower() or "could not be reached" in str(error).lower() else "FAILED"
-                TaskManager.update_status(db, task_id, state, {
-                    "completion_time": datetime.datetime.utcnow(),
-                    "error_message": str(error),
-                })
+                reason = str(error).lower()
+                state = "DISPATCH_FAILED" if "acknowledgement" in reason or "could not be reached" in reason else "FAILED"
+                fail(state, error)
         except Exception as error:
             logger.exception("Execution feedback handling failed for task %s", task_id)
             try:
-                TaskManager.update_status(db, task_id, "FAILED", {
-                    "completion_time": datetime.datetime.utcnow(),
-                    "error_message": str(error),
-                })
+                fail("FAILED", error)
             except Exception:
-                db.rollback()
+                logger.exception("Could not persist dispatch failure for task %s", task_id)
         finally:
             if _next_ack is not None:
                 _next_ack.set()
-            if not TaskManager.get_task(db, task_id):
-                TaskManager.cleanup_artifact(input_file)
-                TaskManager.cleanup_artifact(output_file)
-            db.close()
+            try:
+                with SessionLocal() as db:
+                    task_missing = TaskManager.get_task(db, task_id) is None
+            except Exception:
+                logger.exception("Could not check whether task %s was deleted", task_id)
+            else:
+                if task_missing:
+                    TaskManager.cleanup_artifact(input_file)
+                    TaskManager.cleanup_artifact(output_file)

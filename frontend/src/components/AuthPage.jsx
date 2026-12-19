@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight, Eye, EyeOff, LockKeyhole, ShieldCheck, Sparkles, Zap } from 'lucide-react'
 import { formatApiError } from '../apiErrors'
 import ClusterOrbit from './ClusterOrbit'
+import { TELEMETRY_TIMEOUT_MS, readWorkerTelemetry } from './orbitTelemetry'
 import styles from './AuthPage.module.css'
 
 export default function AuthPage({ onLogin }) {
@@ -13,14 +14,26 @@ export default function AuthPage({ onLogin }) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [nodes, setNodes] = useState({})
+  const [telemetryState, setTelemetryState] = useState('connecting')
 
   useEffect(() => {
     const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), TELEMETRY_TIMEOUT_MS)
+    let active = true
     fetch('/nodes/status', { cache: 'no-store', signal: controller.signal })
-      .then(response => response.ok ? response.json() : {})
-      .then(data => { if (!controller.signal.aborted) setNodes(data) })
-      .catch(() => {})
-    return () => controller.abort()
+      .then(readWorkerTelemetry)
+      .then(data => {
+        if (!active) return
+        setNodes(data)
+        setTelemetryState('online')
+      })
+      .catch(() => { if (active) setTelemetryState('unavailable') })
+      .finally(() => clearTimeout(timeout))
+    return () => {
+      active = false
+      clearTimeout(timeout)
+      controller.abort()
+    }
   }, [])
 
   const changeTab = nextTab => {
@@ -83,9 +96,9 @@ export default function AuthPage({ onLogin }) {
           </div>
 
           <div className={styles.clusterBlock}>
-            <ClusterOrbit nodes={nodes} variant="auth" />
+            <ClusterOrbit nodes={nodes} telemetryState={telemetryState} variant="auth" />
             <div className={styles.clusterStats}>
-              <span><strong>{String(Object.keys(nodes).length || 5).padStart(2, '0')}</strong><small>WORKERS</small></span>
+              <span><strong>{telemetryState === 'connecting' ? '05' : telemetryState === 'unavailable' ? '—' : String(Object.keys(nodes).length).padStart(2, '0')}</strong><small>WORKERS</small></span>
               <span><strong>03</strong><small>REGIONS</small></span>
               <span><strong>24/7</strong><small>READY</small></span>
             </div>

@@ -45,3 +45,4 @@
 .authOrbit .nodeTooltip { width: 165px; }
 @media (max-width: 520px) { .orbitCard { padding: 10px 10px 7px; border-radius: 14px; } .authOrbit { margin-top: 14px; padding: 10px 9px 7px; } .liveCount { font-size: 7px; } }
 @media (max-width: 720px) { .sceneWrap { height: 205px; } .authOrbit .sceneWrap { height: 195px; } }
+.liveCount[data-telemetry="unavailable"] i { background: #91a0b8; box-shadow: none; }

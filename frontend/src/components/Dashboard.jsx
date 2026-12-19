@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react'
 import { ChartNoAxesCombined, Clock3, Command, History, LayoutDashboard, Plus, RefreshCw, Server, Workflow } from 'lucide-react'
 import Navbar from './Navbar'
 import ClusterOrbit from './ClusterOrbit'
+import { TELEMETRY_TIMEOUT_MS, readWorkerTelemetry } from './orbitTelemetry'
 import KpiBar from './KpiBar'
 import NodeFleet from './NodeFleet'
 import WorkerSchedulingPanel from './WorkerSchedulingPanel'
@@ -14,7 +15,6 @@ import { formatApiError } from '../apiErrors'
 import styles from './Dashboard.module.css'
 
 const TELEMETRY_INTERVAL_MS = 1000
-const TELEMETRY_TIMEOUT_MS = 5000
 const HISTORY_LENGTH = 60
 const AnalyticsGrid = lazy(() => import('./AnalyticsGrid'))
 
@@ -58,8 +58,7 @@ export default function Dashboard({ user, onLogout, theme, toggleTheme }) {
         cache: 'no-store',
         signal: controller.signal,
       })
-      if (!response.ok) throw new Error(`Node status returned ${response.status}`)
-      const data = await response.json()
+      const data = await readWorkerTelemetry(response)
       setNodes(data)
       setTelemetryState('online')
       setLastUpdated(new Date())
@@ -279,7 +278,7 @@ export default function Dashboard({ user, onLogout, theme, toggleTheme }) {
                     <span><strong>{telemetryState === 'connecting' ? '—' : `${onlineNodes} / ${totalNodes}`}</strong><small>workers online</small></span>
                   </div>
                 </div>
-                <ClusterOrbit nodes={nodes} tasks={tasks} theme={theme} />
+                <ClusterOrbit nodes={nodes} telemetryState={telemetryState} tasks={tasks} theme={theme} />
               </div>
             )}
           </section>

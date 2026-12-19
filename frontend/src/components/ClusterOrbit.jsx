@@ -3,11 +3,8 @@ import { Sparkles } from 'lucide-react'
 import styles from './ClusterOrbit.module.css'
 import { getWorkerName } from './workerSeries'
 import { spherePoint, projectOrbitPoint } from './orbitGeometry'
+import { getOrbitTelemetry } from './orbitTelemetry'
 
-const FALLBACK_WORKERS = Array.from({ length: 5 }, (_, index) => [
-  `node${index + 1}`,
-  { status: 'Connecting', cpu_usage: 0, ram_usage: 0 },
-])
 const NODE_COLORS = ['#64d5bd', '#7db4ff', '#36c49b', '#f5a16b', '#e87594']
 
 function metric(value) {
@@ -15,7 +12,7 @@ function metric(value) {
   return Number.isFinite(number) ? `${number.toFixed(1)}%` : '—'
 }
 
-export default function ClusterOrbit({ nodes, tasks = [], variant = 'dashboard', theme = 'dark' }) {
+export default function ClusterOrbit({ nodes, telemetryState, tasks = [], variant = 'dashboard', theme = 'dark' }) {
   const authMode = variant === 'auth'
   const isDark = authMode || theme === 'dark'
   const canvasRef = useRef(null)
@@ -29,17 +26,12 @@ export default function ClusterOrbit({ nodes, tasks = [], variant = 'dashboard',
   const [sceneWidth, setSceneWidth] = useState(0)
   const [sceneHeight, setSceneHeight] = useState(0)
 
-  const workers = useMemo(() => {
-    const entries = Object.entries(nodes || {})
-    return (entries.length ? entries : FALLBACK_WORKERS).map(([id, metrics]) => ({ id, ...metrics }))
-  }, [nodes])
-  const onlineCount = workers.filter(worker => worker.status === 'Online').length
-  const primaryWorkers = workers.filter(worker => worker.role !== 'Backup')
-  const systemStatus = primaryWorkers.length && primaryWorkers.every(worker => worker.status === 'Online')
-    ? 'All systems nominal'
-    : onlineCount > 0 ? 'Fleet checking in' : 'Fleet connecting'
+  const { workers, label: telemetryLabel } = useMemo(
+    () => getOrbitTelemetry(nodes, telemetryState, authMode),
+    [nodes, telemetryState, authMode],
+  )
   const activeNodeId = hoveredId || selectedId
-  const activeWorker = workers.find(worker => worker.id === activeNodeId)
+  const activeWorker = workers.find(worker => worker.id === activeNodeId && !worker.placeholder)
   const activeJobs = activeWorker ? tasks.filter(task => task.assigned_node === activeWorker.id && ['QUEUED', 'READY', 'PAUSED', 'SUBMITTED', 'RUNNING'].includes(task.status)).length : 0
 
   useEffect(() => {
@@ -179,6 +171,7 @@ export default function ClusterOrbit({ nodes, tasks = [], variant = 'dashboard',
     const x = event.clientX - bounds.left
     const y = event.clientY - bounds.top
     const closest = projectedRef.current.reduce((best, point) => {
+      if (point.worker.placeholder) return best
       const distance = Math.hypot(point.x - x, point.y - y)
       return distance < best.distance ? { point, distance } : best
     }, { point: null, distance: 24 })
@@ -213,6 +206,7 @@ export default function ClusterOrbit({ nodes, tasks = [], variant = 'dashboard',
   const handlePointerUp = event => {
     if (dragRef.current && !dragRef.current.moved) {
       const point = projectedRef.current.reduce((best, candidate) => {
+        if (candidate.worker.placeholder) return best
         const bounds = canvasRef.current.getBoundingClientRect()
         const distance = Math.hypot(candidate.x - (event.clientX - bounds.left), candidate.y - (event.clientY - bounds.top))
         return distance < best.distance ? { candidate, distance } : best
@@ -242,7 +236,7 @@ export default function ClusterOrbit({ nodes, tasks = [], variant = 'dashboard',
       setActivePoint(null)
       return
     }
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && workers.length && !workers[0].placeholder) {
       event.preventDefault()
       const currentIndex = workers.findIndex(worker => worker.id === selectedId)
       const direction = event.key === 'ArrowRight' ? 1 : -1
@@ -270,7 +264,7 @@ export default function ClusterOrbit({ nodes, tasks = [], variant = 'dashboard',
           <span className={styles.liveIcon}><Sparkles size={13} /></span>
           <span><strong>{authMode ? 'Cluster in motion' : 'Cluster topology'}</strong><small>{authMode ? 'LIVE WORKER TOPOLOGY' : 'WORKER MAP · DRAG TO ORBIT'}</small></span>
         </div>
-        <span className={styles.liveCount}><i /> {authMode ? systemStatus : `${onlineCount} / ${workers.length} online`}</span>
+        <span className={styles.liveCount} data-telemetry={telemetryState} role="status"><i /> {telemetryLabel}</span>
       </header>
       <div className={styles.sceneWrap}>
         <canvas
