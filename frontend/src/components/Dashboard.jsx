@@ -14,6 +14,7 @@ import { formatApiError } from '../apiErrors'
 import styles from './Dashboard.module.css'
 
 const TELEMETRY_INTERVAL_MS = 1000
+const TELEMETRY_TIMEOUT_MS = 5000
 const HISTORY_LENGTH = 60
 const AnalyticsGrid = lazy(() => import('./AnalyticsGrid'))
 
@@ -50,8 +51,13 @@ export default function Dashboard({ user, onLogout, theme, toggleTheme }) {
   const deletedTaskIds = useRef(new Set())
 
   const fetchNodes = useCallback(async () => {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), TELEMETRY_TIMEOUT_MS)
     try {
-      const response = await fetch('/nodes/status', { cache: 'no-store' })
+      const response = await fetch('/nodes/status', {
+        cache: 'no-store',
+        signal: controller.signal,
+      })
       if (!response.ok) throw new Error(`Node status returned ${response.status}`)
       const data = await response.json()
       setNodes(data)
@@ -68,6 +74,8 @@ export default function Dashboard({ user, onLogout, theme, toggleTheme }) {
     } catch (error) {
       setTelemetryState('unavailable')
       console.error('Unable to refresh cluster telemetry:', error)
+    } finally {
+      clearTimeout(timeout)
     }
   }, [])
 
@@ -246,6 +254,13 @@ export default function Dashboard({ user, onLogout, theme, toggleTheme }) {
 
       <div className={styles.appFrame}>
         <main className={styles.main} id="top">
+          {telemetryState === 'unavailable' && (
+            <p className={styles.telemetryNotice} role="alert">
+              {lastUpdated
+                ? `Worker telemetry is unavailable. Showing data last updated at ${lastUpdated.toLocaleTimeString()}.`
+                : 'Worker telemetry is unavailable. Waiting for the first successful update.'}
+            </p>
+          )}
           <section className={`${styles.pageHeading} ${activeSection === 'overview' ? styles.pageHeadingOverview : ''}`}>
             <div className={styles.headingCopy}>
               <div className={styles.eyebrow}><span className={styles.eyebrowDot} /> CLOUDCLUSTER / {activeSection === 'overview' ? 'COMMAND CENTER' : activeSection.toUpperCase()}</div>

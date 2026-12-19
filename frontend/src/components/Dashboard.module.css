@@ -48,6 +48,7 @@
 .sectionHeading, .panelHeading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
 .sectionHeading h2, .panelHeading h2 { font-family: var(--font-display); font-size: 18px; letter-spacing: -.02em; }
 .sectionHeading p, .panelHeading p { color: var(--text-muted); font-size: 13px; margin-top: 3px; }
+.telemetryNotice { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-card); color: var(--text-secondary); font-size: 13px; }
 .updated { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
 .overviewGrid { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); gap: 18px; }
 .panel { min-width: 0; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-card); box-shadow: var(--shadow-sm); }

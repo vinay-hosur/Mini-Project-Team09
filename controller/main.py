@@ -1,28 +1,36 @@
-from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException, BackgroundTasks, status
+from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import inspect, text, func
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 import asyncio
-import base64
-import hmac
 import json
 import logging
 import uuid
 import os
-import hashlib
 import datetime
-import re
-import secrets
-import time
 from pathlib import Path
 
+from controller.auth import (
+    AuthRequest as AuthRequest,
+    JWT_ISSUER as JWT_ISSUER,
+    create_session as create_session,
+    decode_jwt as decode_jwt,
+    encode_jwt as encode_jwt,
+    get_current_user,
+    hash_pw as hash_pw,
+    login as login,
+    logout as logout,
+    register as register,
+    router as auth_router,
+    verify_pw as verify_pw,
+)
 from controller.database import engine, get_db, SessionLocal
+from controller.database_migrations import initialize_database
 from models.task import (
-    Base, TaskModel, UserModel, UserSessionModel, VirtualNodeModel,
+    TaskModel, UserModel, VirtualNodeModel,
     AllocationModel, ScheduleLogModel, ResourceMetricModel, TaskExecutionModel,
     TaskLogModel,
 )
@@ -33,64 +41,7 @@ from controller.scheduling_policy import DEFAULT_TIME_QUANTUM_SECONDS, select_lo
 from controller.execution_service import ExecutionService, WorkerRejected, DispatchFailure
 from controller.telemetry import record_cluster_snapshot
 
-# Create database tables
-Base.metadata.create_all(bind=engine)
-if "user_id" not in {column["name"] for column in inspect(engine).get_columns("tasks")}:
-    with engine.begin() as connection:
-        connection.execute(text("ALTER TABLE tasks ADD COLUMN user_id VARCHAR(64)"))
-if "name" not in {column["name"] for column in inspect(engine).get_columns("users")}:
-    with engine.begin() as connection:
-        connection.execute(text("ALTER TABLE users ADD COLUMN name VARCHAR(100)"))
-if "queue_position" not in {column["name"] for column in inspect(engine).get_columns("tasks")}:
-    with engine.begin() as connection:
-        connection.execute(text("ALTER TABLE tasks ADD COLUMN queue_position INTEGER"))
-TASK_MIGRATIONS = {
-    "local_policy": "VARCHAR(16) NOT NULL DEFAULT 'FCFS'",
-    "time_quantum": "FLOAT NOT NULL DEFAULT 2.0",
-    "estimated_execution_time": "FLOAT DEFAULT 0.0",
-    "input_size_bytes": "INTEGER DEFAULT 0",
-    "required_cpu_cores": "FLOAT DEFAULT 0.0",
-    "required_ram_mb": "INTEGER DEFAULT 0",
-    "turnaround_time": "FLOAT DEFAULT 0.0",
-    "output_expires_at": "DATETIME",
-}
-task_columns = {column["name"] for column in inspect(engine).get_columns("tasks")}
-with engine.begin() as connection:
-    for column, sql_type in TASK_MIGRATIONS.items():
-        if column not in task_columns:
-            connection.execute(text(f"ALTER TABLE tasks ADD COLUMN {column} {sql_type}"))
-
-# Give pre-retention results the same seven-day window, based on their completion time.
-_retention_migration_db = SessionLocal()
-try:
-    legacy_results = _retention_migration_db.query(TaskModel).filter(
-        TaskModel.status == "COMPLETED",
-        TaskModel.output_file.isnot(None),
-        TaskModel.output_expires_at.is_(None),
-    ).all()
-    for legacy_task in legacy_results:
-        finished_at = legacy_task.completion_time or legacy_task.submission_time or datetime.datetime.utcnow()
-        legacy_task.output_expires_at = finished_at + RESULT_RETENTION
-    if legacy_results:
-        _retention_migration_db.commit()
-finally:
-    _retention_migration_db.close()
-
-_seed_db = SessionLocal()
-try:
-    for node_id, specs in NODE_SPECS.items():
-        if not _seed_db.query(VirtualNodeModel).filter(VirtualNodeModel.node_id == node_id).first():
-            _seed_db.add(VirtualNodeModel(
-                node_id=node_id,
-                role=specs.get("role", "Primary"),
-                cpu_cores=specs["cpu_cores"],
-                total_ram_gb=specs["total_ram_gb"],
-                status="Offline",
-                scheduling_policy="FCFS",
-            ))
-    _seed_db.commit()
-finally:
-    _seed_db.close()
+initialize_database(engine)
 
 app = FastAPI(
     title="Cloud Resource Optimization Platform",
@@ -159,68 +110,6 @@ if os.path.exists(react_dist):
 
 # Initialize Resource Manager
 resource_manager = ResourceManager()
-auth_scheme = HTTPBearer(auto_error=False)
-SESSION_DURATION = datetime.timedelta(days=30)
-PASSWORD_HASH_ITERATIONS = 310_000
-JWT_ISSUER = "cloudcluster"
-
-
-def load_jwt_secret() -> bytes:
-    """Use an explicitly configured secret, or create a persistent local key."""
-    configured = os.getenv("CLOUDCLUSTER_JWT_SECRET")
-    if configured:
-        if len(configured.encode("utf-8")) < 32:
-            raise RuntimeError("CLOUDCLUSTER_JWT_SECRET must contain at least 32 bytes")
-        return configured.encode("utf-8")
-
-    secret_path = Path(os.getenv("CLOUDCLUSTER_JWT_SECRET_FILE") or (Path(__file__).resolve().parent.parent / ".jwt-secret"))
-    secret_path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with secret_path.open("xb") as secret_file:
-            secret_file.write(secrets.token_urlsafe(48).encode("ascii"))
-    except FileExistsError:
-        pass
-    secret = secret_path.read_bytes().strip()
-    if len(secret) < 32:
-        raise RuntimeError(f"JWT signing key at {secret_path} is invalid")
-    return secret
-
-
-JWT_SECRET = load_jwt_secret()
-
-
-def _b64url_encode(value: bytes) -> str:
-    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
-
-
-def _b64url_decode(value: str) -> bytes:
-    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
-
-
-def encode_jwt(claims: dict) -> str:
-    header = {"alg": "HS256", "typ": "JWT"}
-    signing_input = ".".join((
-        _b64url_encode(json.dumps(header, separators=(",", ":"), sort_keys=True).encode("utf-8")),
-        _b64url_encode(json.dumps(claims, separators=(",", ":"), sort_keys=True).encode("utf-8")),
-    ))
-    signature = hmac.new(JWT_SECRET, signing_input.encode("ascii"), hashlib.sha256).digest()
-    return f"{signing_input}.{_b64url_encode(signature)}"
-
-
-def decode_jwt(token: str) -> dict:
-    parts = token.split(".")
-    if len(parts) != 3:
-        raise ValueError("Malformed JWT")
-    header = json.loads(_b64url_decode(parts[0]))
-    claims = json.loads(_b64url_decode(parts[1]))
-    if not isinstance(header, dict) or header.get("alg") != "HS256" or header.get("typ") != "JWT":
-        raise ValueError("Unsupported JWT header")
-    signing_input = f"{parts[0]}.{parts[1]}"
-    expected = hmac.new(JWT_SECRET, signing_input.encode("ascii"), hashlib.sha256).digest()
-    supplied = _b64url_decode(parts[2])
-    if not hmac.compare_digest(expected, supplied) or not isinstance(claims, dict):
-        raise ValueError("Invalid JWT signature")
-    return claims
 
 # Format validation rules per task
 ALLOWED_EXTENSIONS = {
@@ -236,111 +125,6 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_BATCH_ITEMS = 50
 MAX_BATCH_FILES = 50
 MAX_BATCH_BYTES = 100 * 1024 * 1024
-
-def hash_pw(pw: str) -> str:
-    salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), salt, PASSWORD_HASH_ITERATIONS)
-    return f"pbkdf2_sha256${PASSWORD_HASH_ITERATIONS}${_b64url_encode(salt)}${_b64url_encode(digest)}"
-
-
-def verify_pw(pw: str, stored_hash: str) -> bool:
-    if stored_hash.startswith("pbkdf2_sha256$"):
-        try:
-            algorithm, rounds, salt, expected = stored_hash.split("$", 3)
-            if algorithm != "pbkdf2_sha256":
-                return False
-            actual = hashlib.pbkdf2_hmac(
-                "sha256", pw.encode("utf-8"), _b64url_decode(salt), int(rounds)
-            )
-            return hmac.compare_digest(_b64url_encode(actual), expected)
-        except (ValueError, TypeError):
-            return False
-    # Existing accounts used a plain SHA-256 digest; verify it once and upgrade on login.
-    return hmac.compare_digest(hashlib.sha256(pw.encode("utf-8")).hexdigest(), stored_hash)
-
-
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(auth_scheme),
-    db: Session = Depends(get_db)
-) -> UserModel:
-    if credentials is None or credentials.scheme.lower() != "bearer":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    try:
-        claims = decode_jwt(credentials.credentials)
-        now = int(time.time())
-        if (
-            claims.get("iss") != JWT_ISSUER
-            or not isinstance(claims.get("sub"), str)
-            or not isinstance(claims.get("exp"), int)
-            or claims["exp"] <= now
-            or not isinstance(claims.get("iat"), int)
-            or claims["iat"] > now + 60
-            or not claims.get("jti")
-        ):
-            raise ValueError("Invalid JWT claims")
-    except (ValueError, TypeError, json.JSONDecodeError, UnicodeDecodeError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session expired or invalid",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    token_hash = hashlib.sha256(credentials.credentials.encode("utf-8")).hexdigest()
-    session = db.query(UserSessionModel).filter(UserSessionModel.token_hash == token_hash).first()
-    if not session or session.expires_at <= datetime.datetime.utcnow():
-        if session:
-            db.delete(session)
-            db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session expired or invalid",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    user = db.query(UserModel).filter(UserModel.id == session.user_id).first()
-    if not user or str(user.id) != claims["sub"]:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Session user no longer exists",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    return user
-
-
-def create_session(db: Session, user: UserModel) -> str:
-    now = int(time.time())
-    expires_at = now + int(SESSION_DURATION.total_seconds())
-    token = encode_jwt({
-        "iss": JWT_ISSUER,
-        "sub": str(user.id),
-        "username": user.username,
-        "name": user.name or user.username,
-        "role": user.role or "Cloud Engineer",
-        "iat": now,
-        "exp": expires_at,
-        "jti": secrets.token_urlsafe(18),
-    })
-    session = UserSessionModel(
-        token_hash=hashlib.sha256(token.encode("utf-8")).hexdigest(),
-        user_id=user.id,
-        expires_at=datetime.datetime.fromtimestamp(expires_at, datetime.timezone.utc).replace(tzinfo=None),
-    )
-    db.add(session)
-    db.commit()
-    return token
-
-
-class AuthRequest(BaseModel):
-    username: str | None = None
-    name: str | None = None
-    password: str
-    email: str | None = None
-    role: str | None = "Cloud Engineer"
 
 
 class AllocationTaskRequest(BaseModel):
@@ -416,95 +200,8 @@ def read_root():
         "frontend": "React UI runs at http://localhost:5173 (via Vite in frontend)"
     }
 
-# Authentication Endpoints
-@app.post("/api/auth/register")
-def register(user_data: AuthRequest, db: Session = Depends(get_db)):
-    display_name = (user_data.name or user_data.username or "").strip()
-    email = (user_data.email or (f"{user_data.username}@cloud.local" if user_data.username else "")).strip().lower()
-    if not display_name or not email or not user_data.password:
-        raise HTTPException(status_code=400, detail="Your name, email address, and password are required")
-    if len(display_name) > 100:
-        raise HTTPException(status_code=400, detail="Your name must be 100 characters or fewer")
-    if len(email) > 128 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
-        raise HTTPException(status_code=400, detail="Enter a valid email address")
-    if len(user_data.password) < 12:
-        raise HTTPException(status_code=400, detail="Use a passphrase with at least 12 characters")
-    if len(user_data.password) > 128:
-        raise HTTPException(status_code=400, detail="Your passphrase must be 128 characters or fewer")
+app.include_router(auth_router)
 
-    requested_username = (user_data.username or "").strip()
-    existing_query = db.query(UserModel).filter(UserModel.email == email)
-    if requested_username:
-        existing_query = db.query(UserModel).filter(
-            (UserModel.username == requested_username) | (UserModel.email == email)
-        )
-    existing = existing_query.first()
-    if existing:
-        raise HTTPException(status_code=400, detail="An account with this email address already exists")
-
-    username = requested_username or re.sub(r"[^a-z0-9_.-]+", "-", email.split("@", 1)[0].lower()).strip(".-_")[:56] or "cloud-user"
-    if not requested_username and db.query(UserModel).filter(UserModel.username == username).first():
-        username = f"{username[:54]}-{uuid.uuid4().hex[:8]}"
-
-    new_user = UserModel(
-        username=username,
-        name=display_name,
-        email=email,
-        password_hash=hash_pw(user_data.password),
-        role="Cloud Engineer"
-    )
-    db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
-    return {
-        "message": "Workspace created",
-        "token": create_session(db, new_user),
-        "token_type": "bearer",
-        "expires_in": int(SESSION_DURATION.total_seconds()),
-        "user": new_user.to_dict(),
-    }
-
-@app.post("/api/auth/login")
-def login(user_data: AuthRequest, db: Session = Depends(get_db)):
-    identity = (user_data.email or user_data.username or "").strip()
-    user = db.query(UserModel).filter(
-        (UserModel.email == identity.lower()) | (UserModel.username == identity)
-    ).first() if identity else None
-
-    if not user or not verify_pw(user_data.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid username or password")
-
-    if not user.password_hash.startswith("pbkdf2_sha256$"):
-        user.password_hash = hash_pw(user_data.password)
-        db.commit()
-
-    return {
-        "token": create_session(db, user),
-        "token_type": "bearer",
-        "expires_in": int(SESSION_DURATION.total_seconds()),
-        "user": user.to_dict()
-    }
-
-
-@app.get("/api/auth/me")
-def current_user_profile(current_user: UserModel = Depends(get_current_user)):
-    return {"user": current_user.to_dict()}
-
-@app.post("/api/auth/logout")
-def logout(
-    credentials: HTTPAuthorizationCredentials = Depends(auth_scheme),
-    db: Session = Depends(get_db),
-    current_user: UserModel = Depends(get_current_user),
-):
-    token_hash = hashlib.sha256(credentials.credentials.encode("utf-8")).hexdigest()
-    session = db.query(UserSessionModel).filter(
-        UserSessionModel.token_hash == token_hash,
-        UserSessionModel.user_id == current_user.id,
-    ).first()
-    if session:
-        db.delete(session)
-        db.commit()
-    return {"message": "Signed out"}
 
 @app.get("/api/health")
 def api_health():
